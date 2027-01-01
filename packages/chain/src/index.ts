@@ -31,3 +31,22 @@ export {
 export { ChainError, type ChainErrorCode } from "./errors.ts";
 export { ChainSimulator, type SimulatorOptions } from "./simulator.ts";
 export { RealChainAdapter } from "./real-adapter.ts";
+export {
+  ALLOW_REMOTE_RPC_ENV,
+  ALLOW_SPEND_ENV,
+  DEFAULT_RPC_URL,
+  DEFAULT_TIMEOUT_MS,
+  Parano1dRpcAdapter,
+  RPC_URL_ENV,
+  assertUrlAllowed,
+  isLoopbackHost,
+  resolveRpcUrl,
+  type ChainInfo,
+  type EnvSource,
+  type FeeEstimate,
+  type JsonRpcErrorObject,
+  type Parano1dRpcOptions,
+  type RpcCallOptions,
+  type SpendIntent,
+  type TxSummary,
+} from "./rpc-adapter.ts";
