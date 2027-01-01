@@ -1,0 +1,13 @@
+{
+  "name": "@rung/ops",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rung ops: structured JSON logging with secret/PII redaction, metrics registry with Prometheus text export, hash-chained audit log, fail-closed env config loader, health/readiness checks, security header + CORS policy builders. Zero dependencies.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\""
+  }
+}
