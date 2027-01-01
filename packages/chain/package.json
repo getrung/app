@@ -1,0 +1,13 @@
+{
+  "name": "@rung/chain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rung chain adapter: kill-check shapes plus a deterministic in-memory refundable_payment simulator. Zero dependencies.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\""
+  }
+}
