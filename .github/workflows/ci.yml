@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t files < <(find packages apps -type f \( -name '*.ts' -o -name '*.js' -o -name '*.mjs' \) -not -path '*/node_modules/*' 2>/dev/null | sort)
+          mapfile -t files < <(find packages apps e2e -type f \( -name '*.ts' -o -name '*.js' -o -name '*.mjs' \) -not -path '*/node_modules/*' 2>/dev/null | sort)
           if [ "${#files[@]}" -eq 0 ]; then
             echo "No backend source files yet; syntax check skipped."
             exit 0
@@ -41,23 +41,35 @@ jobs:
             node --experimental-strip-types --check "$file"
           done
 
-      - name: Run backend package tests
+      # Discover every backend workspace dynamically: any directory under
+      # packages/ or apps/ that has a package.json gets its npm test run.
+      # New packages are picked up without editing this workflow again.
+      - name: Run backend package tests (discovered)
         shell: bash
         run: |
           set -euo pipefail
-          ran=0
-          for dir in packages/core packages/chain packages/proof apps/api; do
-            if [ -f "$dir/package.json" ]; then
-              echo "::group::Tests in $dir"
-              (cd "$dir" && npm test)
-              echo "::endgroup::"
-              ran=$((ran + 1))
-            else
-              echo "Skipping $dir (no package.json yet)"
-            fi
-          done
-          if [ "$ran" -eq 0 ]; then
+          mapfile -t dirs < <(find packages apps -mindepth 2 -maxdepth 2 -name package.json -not -path '*/node_modules/*' -printf '%h\n' 2>/dev/null | sort)
+          if [ "${#dirs[@]}" -eq 0 ]; then
             echo "No backend packages yet; CI scaffold is active and will run tests as packages land."
+            exit 0
+          fi
+          ran=0
+          for dir in "${dirs[@]}"; do
+            echo "::group::Tests in $dir"
+            (cd "$dir" && npm test)
+            echo "::endgroup::"
+            ran=$((ran + 1))
+          done
+          echo "Ran tests for $ran backend package(s)."
+
+      - name: Run backend end-to-end tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f e2e/package.json ]; then
+            echo "::group::E2E"
+            (cd e2e && npm test)
+            echo "::endgroup::"
           else
-            echo "Ran tests for $ran backend package(s)."
+            echo "No e2e package yet; skipping."
           fi

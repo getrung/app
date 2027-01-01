@@ -1,0 +1,141 @@
+# Rung backend API — local/deploy compose.
+#
+# Usage (from deploy/):
+#   cp .env.example .env   # then edit; .env must never be committed
+#   docker compose up -d --build
+#
+# Exposure model:
+#   - the API itself always binds 127.0.0.1 inside its own container. Docker
+#     publishes ports to the container's NETWORK address, not its loopback,
+#     so a loopback-bound service cannot be published directly;
+#   - therefore the host loopback port (127.0.0.1:<RUNG_API_PORT>) is served
+#     by the `edge` sidecar, which SHARES the API's network namespace
+#     (network_mode: "service:api") and forwards to the API's loopback.
+#     The edge listener is bound to 0.0.0.0 only within that shared netns,
+#     which has no public interface of its own: the ways in are the host
+#     loopback mapping, or the compose bridge from another container on it
+#     (a trusted boundary — never attach untrusted workloads to rung_default).
+#     The dev server is never publicly exposed;
+#   - the edge sidecar is the reverse-proxy integration point: terminate TLS
+#     there by mounting your own nginx config (see proxy/default.conf for the
+#     baseline, which forwards / to the API and exposes nothing else);
+#   - after ANY api container restart the edge keeps the OLD netns and the
+#     host mapping goes dead until the edge is recreated:
+#       docker compose up -d --force-recreate edge
+#     (see the deploy README §4).
+#
+# Build context is the repository root because apps/api imports packages/core.
+
+name: rung
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: rung-api:local
+    # The edge sidecar joins THIS service's network namespace, and Docker
+    # publishes ports at network-namespace level, so the host mapping is
+    # declared here but targets the EDGE listener (8080) inside the shared
+    # netns — not the API itself, which stays bound to 127.0.0.1:8787 only.
+    ports:
+      - "127.0.0.1:${RUNG_API_PORT:-8787}:8080"
+    env_file:
+      - .env
+    environment:
+      # Normalize the container-internal bind regardless of host port.
+      RUNG_API_PORT: "8787"
+      RUNG_STORE_DIR: /var/lib/rung/store
+    volumes:
+      # Persisted store (reserved for the persistence lane; the current API
+      # is stateless but the layout must not change underneath it later).
+      - rung-store:/var/lib/rung/store
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    healthcheck:
+      # Mirrors the Dockerfile HEALTHCHECK; compose wins when both exist.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8787/health').then(r=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
+          pids: 128
+        reservations:
+          memory: 64M
+
+  # Edge forwarder sidecar. It shares the API's network namespace, so its
+  # 0.0.0.0 listener reaches the API's 127.0.0.1:8787 bind; reachable via the
+  # host loopback mapping (declared on the api service, targeting this
+  # listener) or the compose bridge (trusted boundary, see header). TLS
+  # termination mounts over /etc/nginx/conf.d (see proxy/default.conf).
+  # NOTE: after an api restart this container must be recreated to rejoin the
+  # fresh netns: docker compose up -d --force-recreate edge
+  edge:
+    image: nginx:alpine
+    network_mode: "service:api"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    # Run the ENTIRE edge container as the unprivileged nginx user (uid 101).
+    # The image's master process is root by default and needs root-only
+    # capabilities (setuid/chown) to drop to the worker user — incompatible
+    # with cap_drop: ALL. Running the container itself as uid 101 removes the
+    # need for any privilege change (the image's `user nginx` directive
+    # becomes a no-op warning); cache/pid/run tmpfs mounts are owned by 101.
+    user: "101:101"
+    volumes:
+      - ./proxy/default.conf:/etc/nginx/conf.d/default.conf:ro
+    read_only: true
+    tmpfs:
+      # nginx needs writable cache + pid dirs. The image's own
+      # /var/cache/nginx is root-owned, so both paths are shadowed with
+      # uid/gid 101 (nginx) tmpfs mounts. /run is shadowed too because
+      # /var/run is a symlink to it (the pid lives in /run/nginx.pid).
+      # Mode 0777 is deliberate: with cap_drop ALL the root master cannot
+      # setfsuid its way into a 0700 root-owned tmpfs, and 0777 inside this
+      # private netns (reachable only via the host loopback mapping) exposes
+      # nothing. The cache holds only proxied HTTP responses.
+      - /var/cache/nginx:size=16m,uid=101,gid=101,mode=0777
+      - /run:size=16m,uid=101,gid=101
+      - /var/run:size=16m,uid=101,gid=101
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+          pids: 64
+        reservations:
+          memory: 32M
+
+volumes:
+  rung-store:
