@@ -1145,3 +1145,73 @@ test("makeNotifyDeliver: a delayed reminder is evaluated at the DELIVERY height,
   assert.equal(message.fields.collectableAmountMicroNoid, 0);
   assert.equal(message.fields.height, 288);
 });
+
+test("startIntegrations: a failed scheduler drain still drains notify retries (runDue throw)", async () => {
+  // Pending notification (send already failed once, retry due now); the
+  // scheduler's runDue() pass itself throws this tick (patched handle).
+  let clockMs = 1_000_000;
+  let relayFailures = 1;
+  const email = new EmailWebhookChannel({
+    enabled: true,
+    endpointUrl: "http://127.0.0.1:1/relay",
+    fetchImpl: (async () => {
+      if (relayFailures > 0) {
+        relayFailures -= 1;
+        return new Response(null, { status: 500 });
+      }
+      return new Response(null, { status: 200 });
+    }) as typeof fetch,
+  });
+  const notifyOutbox = new Outbox({
+    channels: [email],
+    clock: { now: () => clockMs },
+    backoff: { baseMs: 60_000, maxMs: 60_000, jitterFraction: 0 },
+    random: () => 0,
+  });
+  notifyOutbox.enqueue({
+    channel: "email-webhook",
+    template: "check-in-reminder",
+    fields: { height: 1, collectableCount: 1, collectableAmountMicroNoid: 1 },
+    recipient: "a@b.com",
+    idempotencyKey: "drain-failure-test",
+  });
+  // First delivery attempt fails (retry scheduled); the drain is reached
+  // through a TICK whose scheduler pass then throws.
+  const handle = startIntegrations({
+    ladderId: "lad",
+    nowIso: () => ISO,
+    logSink: () => undefined,
+    notifyOutbox,
+    notifyClock: { now: () => clockMs },
+    channels: { email: { enabled: true, endpointUrl: "http://127.0.0.1:1/relay" } },
+    heightSource: () => 288,
+  });
+  const originalRunDue = handle.scheduler.runDue.bind(handle.scheduler);
+  let failRunDue = true;
+  (handle.scheduler as { runDue: () => Promise<unknown> }).runDue = async () => {
+    if (failRunDue) {
+      throw new Error("drain exploded");
+    }
+    return originalRunDue();
+  };
+  // Tick 1: the scheduler drain throws, but the pending notification must
+  // STILL be drained (attempt 1 fails with a retry scheduled — wall-clock
+  // retries are independent of the scheduler, same contract as the
+  // height-error path).
+  const tick1 = await handle.tick().catch((err: Error) => ({ error: err.message }));
+  assert.match(
+    (tick1 as { error?: string }).error ?? "",
+    /drain exploded/,
+    "the scheduler failure must surface to the caller",
+  );
+  assert.equal(notifyOutbox.list()[0]!.status, "pending", "send failed, retry scheduled");
+  assert.equal(notifyOutbox.list()[0]!.attempts, 1, "the drain ran despite the runDue error");
+  // Tick 2 (drain healthy again, clock advanced past the backoff): the
+  // retry delivers and the tick record is normal again.
+  failRunDue = false;
+  clockMs += 120_000;
+  const record = await handle.tick(288);
+  assert.equal(notifyOutbox.list("sent").length, 1, "the retry delivered on a later tick");
+  assert.equal((record.notify as { sent?: number }).sent, 1);
+  await handle.stop();
+});

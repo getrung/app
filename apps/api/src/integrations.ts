@@ -37,7 +37,8 @@ import {
   type RungJobPorts,
   type RungJobsOptions,
 } from "../../../packages/jobs/src/jobs.ts";
-import type { OutboxDeliver, OutboxRecord } from "../../../packages/jobs/src/outbox.ts";
+import type { OutboxDeliver } from "../../../packages/jobs/src/outbox.ts";
+import type { OutboxRecord } from "../../../packages/jobs/src/store.ts";
 import type { RungView } from "../../../packages/jobs/src/domain.ts";
 import {
   EmailWebhookChannel,
@@ -815,6 +816,12 @@ export function startIntegrations(options: IntegrationsOptions = {}): Integratio
       metricSafe(() => metrics.increment("rung_integration_ticks_total", { outcome: "error" }), "ticks_total.error");
       logger.errorFrom("integrations.tick_failed", err, { tick });
       auditAppend("integrations.tick", "error", String(tick));
+      // The notify drain runs even when the scheduler pass itself failed:
+      // pending notify retries are wall-clock scheduled and independent of
+      // the scheduler, so an unexpected runDue() failure must not stall
+      // them behind a tick error (same contract as every other error path
+      // in this function: the drain is bounded and never throws).
+      await drainNotify(tick);
       throw err instanceof Error ? err : new Error(String(err));
     }
     executedFires += result.executed;

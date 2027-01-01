@@ -907,7 +907,10 @@ test("RUNG_API_KEYS with a malformed entry refuses to start (fail closed)", asyn
   });
   assert.equal(result.code, 1);
   assert.match(result.stderr, /invalid RUNG_API_KEYS/);
-  assert.match(result.stderr, /ops=secret/);
+  // The malformed entry is redacted, never echoed verbatim: the value could
+  // be a real credential typed without its key id (CWE-532). Only the
+  // key-id half of an entry may appear in startup errors.
+  assert.doesNotMatch(result.stderr, /ops=secret/);
 });
 
 test("cleanup: reset core injection after suite", () => {
