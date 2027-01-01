@@ -1,0 +1,13 @@
+{
+  "name": "@rung/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rung backend end-to-end tests: boots the real API server process and drives the lifecycle over public HTTP against the deterministic chain simulator. Zero dependencies.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test --experimental-strip-types e2e.test.ts"
+  }
+}
