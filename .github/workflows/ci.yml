@@ -49,6 +49,12 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t dirs < <(find packages apps -mindepth 2 -maxdepth 2 -name package.json -not -path '*/node_modules/*' -printf '%h\n' 2>/dev/null | sort)
+          # Publish the discovery result so the explicit coverage assertion
+          # below can verify critical packages without running anything twice.
+          : > .ci-backend-dirs.txt
+          if [ "${#dirs[@]}" -gt 0 ]; then
+            printf '%s\n' "${dirs[@]}" >> .ci-backend-dirs.txt
+          fi
           if [ "${#dirs[@]}" -eq 0 ]; then
             echo "No backend packages yet; CI scaffold is active and will run tests as packages land."
             exit 0
@@ -61,6 +67,27 @@ jobs:
             ran=$((ran + 1))
           done
           echo "Ran tests for $ran backend package(s)."
+
+      # Explicit fail-closed coverage gate for packages/notify. Discovery
+      # already ran its tests exactly once above; this step only asserts the
+      # coverage exists (missing package or missing from the discovered list
+      # = red CI), so the notify fail-closed contract (channels disabled by
+      # default, enabled-without-endpoint rejected) can never silently drop
+      # out of CI. No tests are re-run and discovery for other packages,
+      # apps, and e2e is untouched.
+      - name: Assert packages/notify fail-closed coverage is explicit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f packages/notify/package.json ]; then
+            echo "::error::packages/notify is missing from the repository; its fail-closed notification contract must exist and be tested."
+            exit 1
+          fi
+          if ! grep -qx "packages/notify" .ci-backend-dirs.txt; then
+            echo "::error::packages/notify was not picked up by backend test discovery, so its fail-closed tests did not run. Check the discovery find expression in the previous step."
+            exit 1
+          fi
+          echo "packages/notify present and its tests ran once via discovery (fail-closed contract covered)."
 
       - name: Run backend end-to-end tests
         shell: bash

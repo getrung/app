@@ -1,14 +1,16 @@
 # Rung backend deploy runbook
 
 Operational runbook for the Rung backend API container (`rung-api`). This is
-the lane-8 deploy surface: image, compose stack, environment, backup/restore,
-and rollback. No secrets are stored in this repository.
+the deploy surface: image, compose stack, environment, backup/restore, and
+rollback. No secrets are stored in this repository.
 
 ## 1. What runs
 
 - `apps/api` — zero-dependency Node 24 HTTP API, JSON only, bound to
-  `127.0.0.1` inside its container. Endpoints:
-  `/health`, `/ladder/plan`, `/ladder/checkin-plan`, `/discovery/filter`.
+  `127.0.0.1` inside its container. Endpoints: `/health`, `/readyz`,
+  `/metrics`, `/ladder/plan`, `/ladder/checkin-plan`, `/discovery/filter`,
+  and the stored-ladder surface `/ladders/...` (create, list, get,
+  check-in plan/record, heir recoverable status).
 - `edge` — an nginx sidecar that SHARES the API's network namespace and
   forwards to the API's loopback. Docker publishes ports at
   network-namespace level and only to a container's network address, so a
@@ -17,9 +19,14 @@ and rollback. No secrets are stored in this repository.
   what makes the host loopback mapping work at all. The edge is the
   reverse-proxy integration point: mount your own TLS config over
   `/etc/nginx/conf.d` (see `proxy/default.conf` for the baseline).
-- The API is stateless today; the `rung-store` volume is mounted at
-  `/var/lib/rung/store` so a stateful future version inherits the same
-  layout without a migration of the compose file.
+- The API is STATEFUL: every created ladder and every recorded rung close
+  lives in the durable store at `/var/lib/rung/store` (the `rung-store`
+  volume). Writes are atomic (temp file + fsync + rename) and persisted
+  before the API answers, with rotating backups (`store.json.1`..`3`) one
+  write behind, so a container restart — clean or crashed — loses nothing.
+  If the stored data is damaged and no intact backup can recover it, the
+  server REFUSES to start instead of silently serving an empty ladder set
+  (§6).
 
 ## 2. Build and start
 
@@ -54,14 +61,30 @@ Exposure model (do not weaken it):
   compose bridge, so any container attached to that same bridge can also
   reach the edge at `api:8080` directly. That bridge is a trusted boundary:
   never attach untrusted workloads to the `rung_default` network;
-- the API has no auth yet: it must NOT be exposed publicly as-is.
+- the API's authentication posture is fail-closed in deployed mode (check
+  `apps/api/src/auth.ts` and `/readyz`'s `checks.auth` before any exposure);
+  it must NOT be exposed publicly as-is either way.
 
 ## 3. Environment
 
 `deploy/.env.example` documents every supported variable; copy it to `.env`.
-Never commit `.env`. When authentication or persistence land, credentials are
-injected as deployment secrets (docker secrets / orchestrator secrets), not
-as entries in `.env` or `.env.example`.
+Never commit `.env`. Credentials (API keys, TLS material, notification
+endpoints) are injected as deployment secrets (docker secrets / orchestrator
+secrets), not as entries in `.env` or `.env.example`.
+
+Ladder persistence is configured by two variables (both documented in
+`.env.example`):
+
+- `RUNG_STORE_DIR` — the durable store directory. The compose stack pins it
+  to the `rung-store` volume (`/var/lib/rung/store`); the image sets the
+  same default, so a bare `docker run` is persistent too. Without this
+  variable a non-test server process refuses to start (fail closed: it will
+  not serve ladders from memory it loses on restart).
+- `RUNG_STORE_BACKEND` — optional override. `memory` runs the process-local
+  in-memory store regardless of `RUNG_STORE_DIR` (explicit dev/test escape
+  hatch; data dies with the process — never set it on the compose stack, the
+  volume is the point of running it here). `file` requires
+  `RUNG_STORE_DIR`. Anything else stops startup.
 
 ## 4. Health and logs
 
@@ -72,8 +95,11 @@ docker compose logs -n 200 api
 ```
 
 The container healthcheck hits `/health` on the container loopback every 30s
-(5s timeout, 3 retries, 10s start period). A restarting/unhealthy API is an
-incident: check logs first, then rollback (§7).
+(5s timeout, 3 retries, 10s start period). `/readyz` additionally reports the
+store check: with the persistent backend it verifies the store directory is
+still reachable (an unmounted volume reports `checks.store: "error"` and the
+endpoint answers 503). A restarting/unhealthy API is an incident: check logs
+first, then rollback (§7).
 
 The API also applies its own request hygiene (30s request timeout, 64 KiB
 body cap, JSON-only content type); a flood of malformed requests is expected
@@ -96,8 +122,10 @@ recreate each time the API settles healthy.
 
 ## 5. Backup
 
-The only durable state is the `rung-store` volume (empty today; the runbook
-exists so the procedure is in place before state arrives).
+The only durable state is the `rung-store` volume: `store.json` (the live
+store), `store.json.1`..`store.json.3` (rotating pre-write backups) and, only
+after a detected corruption, `store.json.corrupt` (parked bytes kept for
+post-mortem).
 
 ```sh
 # Consistent-enough snapshot for a single-container volume:
@@ -139,13 +167,48 @@ curl -fsS http://127.0.0.1:8787/health
 The restore stops only `api`; `edge` keeps running and serves 502s until the
 API is back — expected, do not "fix" it by widening the API bind.
 
-After any restore, run a smoke pass: `/health`, one `/ladder/plan`, one
-`/ladder/checkin-plan` against a known-good ladder (see `e2e/` for the exact
-request/response shapes).
+After any restore, run a smoke pass: `/health`, `/readyz` (the store check
+must report `ok`), one `/ladder/plan`, and — when a known-good ladder exists
+in the restored data — one `/ladders/<id>/checkin-plan` against it (see
+`e2e/` for the exact request/response shapes).
+
+### 6.1 The API refuses to start on an unrecoverable store
+
+Fail-closed by design: if the live store file is damaged AND no intact
+backup generation can be recovered, the server exits at startup instead of
+serving an empty ladder set. The damaged bytes are kept at
+`store.json.corrupt` inside the volume. The response:
+
+1. Read the container log — the failure names the store directory and the
+   parked file.
+2. Inspect `store.json.corrupt` (it is JSON-damage post-mortem material).
+   Recover what you can; it is the only copy of what the live file held.
+3. If (and only if) you have confirmed nothing is recoverable and you
+   accept starting with an empty ladder set, remove the parked file and
+   restart:
+
+   ```sh
+   docker compose stop api
+   docker run --rm -v rung_rung-store:/data alpine:3.21 \
+     rm /data/store.json.corrupt
+   docker compose up -d
+   ```
+
+   Take a §5 backup archive of the volume BEFORE removing anything, so the
+   failed state itself stays recoverable.
+4. A store that recovers from an intact backup instead (`store.json.1`..)
+   needs no operator action: the server starts on the recovered generation.
+   Recovery restores the newest INTACT generation, and everything written
+   after that generation is gone — with deep damage that can be more than
+   the most recent write (the `.2`/`.3` generations are two and three
+   writes behind). Compare the ladder list against your last §5 backup and
+   reconcile.
 
 ## 7. Rollback
 
-The API is stateless today, so rollback is image-only:
+The API is stateful, so an image rollback must not mix newer on-disk state
+with an older build. For an image-only problem (the new build is unhealthy
+without touching the store format):
 
 ```sh
 cd deploy
@@ -168,10 +231,11 @@ docker compose up -d
 curl -fsS http://127.0.0.1:8787/health
 ```
 
-If a future version changes on-disk state, the rollback sequence is: stop
-`api`, snapshot the current volume (§5 — this preserves the newer state for
-forensics), restore the pre-upgrade backup (§6), then start the previous
-image. Never roll back the image while leaving the newer state in place.
+If the new version changed the on-disk state (or the rollback fails readyz
+against the newer store), the rollback sequence is: stop `api`, snapshot the
+current volume (§5 — this preserves the newer state for forensics), restore
+the pre-upgrade backup (§6), then start the previous image. Never roll back
+the image while leaving the newer state in place.
 
 ## 8. Runtime constraints in effect
 
@@ -186,7 +250,11 @@ requires a runbook update in the same change.
 
 ## 9. Prohibitions
 
-- Never publish the dev server on a public interface; there is no auth.
+- Never publish the dev server on a public interface; exposure decisions
+  start from the exposure model in §2 and the API's auth posture
+  (`apps/api/src/auth.ts`), never from a bare port mapping.
 - Never sign, spend, or fund on mainnet from any environment reached through
   this runbook; the chain side is a deterministic simulator only.
 - Never put secrets in `.env.example`, `docker-compose.yml`, or logs.
+- Never delete a `store.json.corrupt` file before its contents have been
+  inspected (§6); it is the only copy of whatever the live file held.
