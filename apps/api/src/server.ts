@@ -32,11 +32,13 @@ import { summarizeCheckin, unknownCompletedIndexes, planCheckin } from "./checki
 import { filterDiscovery } from "./discovery.ts";
 import { isRungError } from "./core-errors.ts";
 import { StoreError, type Authenticator, type JobQueue, type LadderStore, type Notifier } from "./ports.ts";
-import { InMemoryLadderStore } from "./store.ts";
-import { InMemoryJobQueue, InMemoryNotifier } from "./defaults.ts";
+import { InMemoryLadderStore, PersistentLadderStore } from "./store.ts";
+import { InMemoryJobQueue, InMemoryNotifier, resolveLadderStoreFromEnv } from "./defaults.ts";
 import { API_KEY_HEADER, ApiKeyAuthenticator } from "./auth.ts";
 import { DEFAULT_RATE_LIMIT, RateLimiter, type RateLimitOptions } from "./ratelimit.ts";
 import { Metrics } from "./metrics.ts";
+import { startIntegrations, type IntegrationsHandle } from "./integrations.ts";
+import type { RungView } from "../../../packages/jobs/src/domain.ts";
 import {
   buildLadderPlan,
   createLadder,
@@ -56,6 +58,16 @@ export const MAX_BODY_BYTES = 64 * 1024;
 
 /** Nominal blocks per day on Parano1d (documented estimate basis). */
 export const NOMINAL_BLOCKS_PER_DAY = 2880;
+
+/**
+ * Wall-clock interval between integration scheduler ticks in the wired
+ * server (the timer only decides WHEN a tick fires; the tick's height still
+ * comes from the read-only chain poll, so chain-free runs fail soft and
+ * never advance the schedule). Interval jobs default to one fire every 288
+ * ticks (~144 nominal minutes), so polling at a nominal minute keeps every
+ * default schedule within one interval of its planned cadence.
+ */
+export const INTEGRATION_TICK_INTERVAL_MS = 60_000;
 
 /** Header that authenticates a request when auth is configured. */
 export { API_KEY_HEADER };
@@ -433,6 +445,14 @@ export interface RequestHandlerOptions {
   allowedOrigins?: readonly string[];
   /** Rate limit options. Default: 120 req / 60 s per client. */
   rateLimit?: Partial<RateLimitOptions>;
+  /**
+   * Metrics instance override. Default: a fresh Metrics. The host injects
+   * its own when it needs a handle into the same counters — the entrypoint
+   * uses this to attach the integration subsystem's status to /metrics
+   * without reaching into the handler's internals (the provider call is the
+   * documented Metrics.setIntegrationProvider).
+   */
+  metrics?: Metrics;
 }
 
 /** Normalize the injected/constructed auth into an Authenticator. */
@@ -461,7 +481,7 @@ export function createRequestHandler(options: RequestHandlerOptions = {}) {
   // remote address (no principal exists). Without it, key brute-forcing
   // would never consume any quota: auth returns before the main limiter.
   const preAuthLimiter = new RateLimiter(options.rateLimit ?? {});
-  const metrics = new Metrics();
+  const metrics = options.metrics ?? new Metrics();
 
   const deps = (): LadderDeps => ({
     // Resolved per request by the caller; stored handlers receive it lazily.
@@ -801,14 +821,24 @@ export function createRequestHandler(options: RequestHandlerOptions = {}) {
 
 /** Start the server bound to 127.0.0.1. port 0 => OS-assigned ephemeral port. */
 export function startServer(options: RequestHandlerOptions & { port?: number } = {}) {
-  const handler = createRequestHandler(options);
+  // The Metrics instance must be created HERE so the host can hold it (the
+  // entrypoint attaches the integration status provider through it) while
+  // the handler records into the same one.
+  const metrics = options.metrics ?? new Metrics();
+  const handler = createRequestHandler({ ...options, metrics });
   const server = http.createServer((req, res) => {
     void handler(req, res);
   });
   // Do not let a slow client hold the process open forever.
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
-  return new Promise<{ server: http.Server; port: number; close: () => Promise<void> }>(
+  return new Promise<{
+    server: http.Server;
+    port: number;
+    close: () => Promise<void>;
+    /** The handler's Metrics instance (the host may attach an integration provider). */
+    metrics: Metrics;
+  }>(
     (resolve, reject) => {
       const port = options.port ?? 0;
       // Bind failures (EADDRINUSE, EACCES) must reject this promise, not
@@ -829,6 +859,7 @@ export function startServer(options: RequestHandlerOptions & { port?: number } =
             new Promise<void>((res, rej) => {
               server.close((err) => (err ? rej(err) : res()));
             }),
+          metrics,
         });
       });
     },
@@ -837,33 +868,94 @@ export function startServer(options: RequestHandlerOptions & { port?: number } =
 
 // Direct-run entrypoint: `node --experimental-strip-types src/server.ts`.
 // Test files import { startServer } instead and never hit this branch.
+//
+// Startup is the coordinator glue (merge of the integration lanes) and is
+// fail-closed end to end: any misconfiguration — malformed RUNG_API_KEYS, an
+// unusable ladder store (RUNG_STORE_DIR), a bad deploy mode or backend
+// value — stops the process with exit code 1 instead of degrading. Nothing
+// is served until every component resolved.
+//
+//   1. parse RUNG_API_KEYS / RUNG_CORS_ORIGINS (refuses malformed values);
+//   2. resolve the ladder store from the environment (RUNG_STORE_DIR /
+//      RUNG_STORE_BACKEND) via resolveLadderStoreFromEnv BEFORE startServer,
+//      failing closed on store errors;
+//   3. start the notify/jobs/ops/chain integration subsystem
+//      (startIntegrations) and attach its status to /metrics;
+//   4. bind the API;
+//   5. shut everything down gracefully on SIGTERM/SIGINT (SIGTERM is the
+//      container stop signal): stop accepting connections, wait for the
+//      integration subsystem to settle, exit 0 (1 on shutdown failure).
 if (process.argv[1] !== undefined && process.argv[1].endsWith("server.ts")) {
+  void runEntrypoint();
+}
+
+/**
+ * Collect the rung snapshots the integration jobs evaluate, across every
+ * ladder in the store. Plain structural data only (see packages/jobs
+ * RungView); the store's own validation has already checked the shapes.
+ */
+function collectRungViews(store: LadderStore): Promise<readonly RungView[]> {
+  return store.list().then((ladders) =>
+    ladders.flatMap((ladder) =>
+      ladder.rungs.map((rung) => ({
+        index: rung.index,
+        expiryHeight: rung.term.expiryHeight,
+        amountMicroNoid: rung.term.amountMicroNoid,
+        status: rung.status,
+      })),
+    ),
+  );
+}
+
+async function runEntrypoint(): Promise<void> {
+  const die = (message: string): never => {
+    console.error(`rung-api failed to start: ${message}`);
+    process.exit(1);
+  };
+
+  // ---- 1. Authentication + CORS configuration ------------------------------
   const port = Number(process.env.RUNG_API_PORT ?? "8787");
   // Open mode ONLY when RUNG_API_KEYS is absent/blank. A set-but-unparseable
   // value must STOP startup (fail closed): silently falling back to open mode
   // would expose every ladder route to whoever can reach the loopback API.
   // Format: comma-separated "keyId:secret" pairs; empty segments, missing
-  // separators, empty ids/secret and duplicate ids are all fatal.
+  // separators, empty ids/secret and duplicate ids are all fatal. Error
+  // messages echo only the KEY-ID half (an operator-chosen identifier);
+  // anything that could be a secret is redacted — a real credential must
+  // never reach the startup log (CWE-532).
+  const describeKeyEntry = (pair: string): string => {
+    const sep = pair.indexOf(":");
+    // A whole entry with no ':' at all may be a bare secret typed without
+    // its id, so it is redacted entirely; with a separator, only the part
+    // before it (the id) is shown.
+    return sep === -1
+      ? "<redacted: no ':' separator>"
+      : `${JSON.stringify(pair.slice(0, sep))}:***`;
+  };
   const apiKeys: Record<string, string> = {};
   const rawKeys = process.env.RUNG_API_KEYS;
   if (rawKeys !== undefined && rawKeys.trim().length > 0) {
-    const die = (why: string): never => {
-      console.error(`rung-api invalid RUNG_API_KEYS: ${why}`);
-      process.exit(1);
-    };
+    let entryNumber = 0;
     for (const segment of rawKeys.split(",")) {
+      entryNumber += 1;
       const pair = segment.trim();
       const idx = pair.indexOf(":");
       if (pair.length === 0 || idx <= 0 || idx === pair.length - 1) {
-        die(`malformed entry "${pair}" (expected keyId:secret)`);
+        die(
+          `invalid RUNG_API_KEYS: malformed entry #${entryNumber} ` +
+            `${describeKeyEntry(pair)} (expected keyId:secret)`,
+        );
       }
       const keyId = pair.slice(0, idx).trim();
       const secret = pair.slice(idx + 1).trim();
       if (keyId.length === 0 || secret.length === 0) {
-        die(`malformed entry "${pair}" (keyId and secret must be non-empty)`);
+        die(
+          `invalid RUNG_API_KEYS: malformed entry #${entryNumber} ` +
+            `${describeKeyEntry(pair)} (keyId and secret must be non-empty)`,
+        );
       }
       if (keyId in apiKeys) {
-        die(`duplicate key id "${keyId}"`);
+        die(`invalid RUNG_API_KEYS: duplicate key id "${keyId}"`);
       }
       apiKeys[keyId] = secret;
     }
@@ -872,19 +964,141 @@ if (process.argv[1] !== undefined && process.argv[1].endsWith("server.ts")) {
     .split(",")
     .map((o) => o.trim())
     .filter((o) => o.length > 0);
-  startServer({
-    port: Number.isSafeInteger(port) && port > 0 ? port : 0,
-    ...(Object.keys(apiKeys).length > 0 ? { auth: { apiKeys } } : {}),
-    ...(allowedOrigins.length > 0 ? { allowedOrigins } : {}),
-  })
-    .then(({ port: bound }) => {
-      // Never log secrets; the bind address is the only operational fact.
-      console.log(`rung-api listening on 127.0.0.1:${bound}`);
-    })
-    .catch((err: unknown) => {
-      console.error(
-        `rung-api failed to start: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      process.exit(1);
+
+  // ---- 2. Ladder store from the environment (fail closed) ------------------
+  // Always resolved BEFORE startServer; a rejection exits 1. With
+  // RUNG_STORE_DIR set this opens the durable persistent store (a corrupt
+  // store that no backup can recover refuses to start). With both vars unset
+  // a non-test process also refuses: silently serving non-durable ladders is
+  // the exact failure this resolution exists to prevent.
+  const resolved = await resolveLadderStoreFromEnv().catch((err: unknown) =>
+    die(`failed to resolve the ladder store from the environment: ${
+      err instanceof Error ? err.message : String(err)
+    }`),
+  );
+  // The entrypoint must know which backend it got: the persistent store's
+  // directory is an operational fact worth one log line; in-memory is the
+  // explicit dev/test escape hatch and must be loud so nobody mistakes it
+  // for durability.
+  if (resolved.store instanceof PersistentLadderStore) {
+    console.log(`rung-api ladder store: persistent (${resolved.dir})`);
+  } else {
+    console.log("rung-api ladder store: in-memory (non-durable; data dies with the process)");
+  }
+
+  // ---- 3. Integrations (notify / jobs / ops / chain) -----------------------
+  // Ticks are block heights fed by the chain adapter's read-only status poll
+  // (loopback-only, fails soft when no node is up); the wall-clock timer
+  // below drives one tick every INTEGRATION_TICK_INTERVAL_MS (timer ticks are
+  // coalesced inside the handle), so scheduler jobs, snapshot refreshes and
+  // notify drains actually run in the wired server. Both notify channels
+  // start DISABLED (fail closed): events stay queued until delivery is
+  // configured. Rung snapshots come from the same store the API serves; the
+  // initial one is read BEFORE the subsystem starts so the first evaluation
+  // sees the ladders already on disk (a startup store failure exits 1 like
+  // any other fail-closed start error). The loadRungs port is synchronous —
+  // it serves the latest completed snapshot and kicks off the next async
+  // refresh in the background.
+  //
+  // SCOPE (documented limitation of this glue): the integration subsystem
+  // is per-ladder-shaped — one handle models ONE ladder domain under its
+  // configured `ladderId` (default "default"), and every dedupe key
+  // (`checkin-reminder:<ladder>:<height>`, `rung-expired:<ladder>:...`)
+  // is namespaced by that id. This wiring feeds ALL stored ladders into
+  // one aggregate handle: reminder/expiry/recoverable semantics stay
+  // correct at the aggregate level (earliest funded expiry, expired rungs,
+  // recoverable set are computed over the whole snapshot), but two
+  // ladders whose rungs share an index AND an expiry height collide on
+  // the expiry dedupe key and produce ONE event for both, and per-ladder
+  // event attribution is lost. Per-ladder scheduling (one handle per
+  // stored ladder, lifecycle-managed as ladders come and go) is the
+  // follow-up work that removes this — see apps/api/src/integrations.ts's
+  // own notes on multi-handle store sharing.
+  const initialRungs = await collectRungViews(resolved.store).catch((err: unknown) =>
+    die(`failed to load the initial ladder snapshot: ${
+      err instanceof Error ? err.message : String(err)
+    }`),
+  );
+  const loadedRungs: RungView[] = [...initialRungs];
+  let integrations: IntegrationsHandle;
+  try {
+    integrations = startIntegrations({
+      timerMs: INTEGRATION_TICK_INTERVAL_MS,
+      loadRungs: () => {
+        void collectRungViews(resolved.store).then(
+          (rungs) => {
+            loadedRungs.length = 0;
+            loadedRungs.push(...rungs);
+          },
+          (err: unknown) => {
+            // Snapshot-refresh failures must not reject into the void (they
+            // happen inside a job tick): degrade to the last good snapshot
+            // and let the ops logger record it.
+            integrations.logger.errorFrom("integrations.load_rungs_failed", err, {});
+          },
+        );
+        return loadedRungs;
+      },
     });
+  } catch (err) {
+    die(err instanceof Error ? err.message : String(err));
+  }
+
+  // ---- 4. HTTP server -------------------------------------------------------
+  // The parsed keys go into the ApiKeyAuthenticator unconditionally: with
+  // zero keys the constructor still resolves the deploy mode (production on
+  // any real process) and enforces, denying every protected route — the
+  // int2 fail-closed contract. Passing nothing here would build the same
+  // authenticator implicitly; passing it explicitly keeps the env wiring
+  // visible at the entrypoint.
+  const started = await startServer({
+    port: Number.isSafeInteger(port) && port > 0 ? port : 0,
+    store: resolved.store,
+    auth: { apiKeys },
+    allowedOrigins,
+  }).catch((err: unknown) =>
+    die(err instanceof Error ? err.message : String(err)),
+  );
+
+  // ---- 5. Integration status on /metrics ------------------------------------
+  // The request handler builds its own Metrics instance, so the snapshot is
+  // attached through startServer's injectable one. The provider is the
+  // documented one-liner (see apps/api/src/metrics.ts): a throwing provider
+  // is swallowed and the key omitted, so a broken status can never take
+  // /metrics down. `metricsText` is not embedded: the integration registry
+  // only reports series AFTER the first observation, and the two states must
+  // not disagree inside one document.
+  started.metrics.setIntegrationProvider(() => integrations.status());
+
+  // Never log secrets; the bind address is the only operational fact.
+  console.log(`rung-api listening on 127.0.0.1:${started.port}`);
+
+  // ---- 6. Graceful shutdown (SIGTERM is the container stop signal) ----------
+  let shuttingDown = false;
+  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+    if (shuttingDown) return; // second signal waits for the first shutdown
+    shuttingDown = true;
+    console.log(`rung-api ${signal} received; shutting down`);
+    // Bounded: a hung close (a request wedged past its own timeouts) must
+    // not keep the container stopping forever. On timeout the process is
+    // killed from outside anyway; a non-zero exit here reports it honestly.
+    const force = setTimeout(() => {
+      console.error("rung-api shutdown timed out after 10s; forcing exit");
+      process.exit(1);
+    }, 10_000);
+    force.unref();
+    try {
+      // Stop accepting connections, then let the integration subsystem
+      // drain its in-flight tick (scheduler + notify) before exit.
+      await Promise.all([started.close(), integrations.stop()]);
+      process.exitCode = 0;
+    } catch (err) {
+      console.error(
+        `rung-api shutdown failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      process.exitCode = 1;
+    }
+  };
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
+  process.once("SIGINT", () => void shutdown("SIGINT"));
 }
