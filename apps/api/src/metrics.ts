@@ -14,6 +14,14 @@ export const MAX_PATH_LABELS = 200;
 
 export const OTHER_PATH_LABEL = "other";
 
+/**
+ * Snapshot provider for the integration subsystem (see
+ * {@link Metrics.setIntegrationProvider}). Loosely typed: a status object
+ * (or undefined when the subsystem is stopped) — no index signature is
+ * required, so a readonly status interface is assignable.
+ */
+export type IntegrationSnapshotProvider = () => object | undefined;
+
 export class Metrics {
   private startedAtMs = Date.now();
   private total = 0;
@@ -21,6 +29,16 @@ export class Metrics {
   private rateLimited = 0;
   private unauthorized = 0;
   private readonly byPath = new Map<string, { count: number; errors: number }>();
+  /**
+   * Optional integration snapshot provider (wired by the coordinator glue
+   * after startIntegrations). When set, its object is embedded under the
+   * "integration" key of every snapshot so the ops/notify/jobs/chain
+   * subsystems ride the existing /metrics response without touching
+   * server.ts. Accepted loosely (object or undefined): a status interface
+   * without an index signature stays assignable.
+   */
+  private integrationProvider: IntegrationSnapshotProvider | undefined;
+
 
   /** Normalize a request path to a stable metric label. */
   labelFor(path: string): string {
@@ -56,6 +74,16 @@ export class Metrics {
     }
   }
 
+  /**
+   * Attach (or replace) the integration snapshot provider. Pass undefined
+   * (or call with no argument) to detach. A throwing provider is tolerated
+   * at snapshot time: the "integration" key is simply omitted, so a broken
+   * subsystem can never take /metrics down with it.
+   */
+  setIntegrationProvider(provider?: IntegrationSnapshotProvider): void {
+    this.integrationProvider = provider;
+  }
+
   /** Snapshot as a JSON-ready object. */
   snapshot(nowMs: number = Date.now()): Record<string, unknown> {
     const byPath: Record<string, { count: number; errors: number }> = {};
@@ -64,7 +92,7 @@ export class Metrics {
     )) {
       byPath[label] = { count: entry.count, errors: entry.errors };
     }
-    return {
+    const snapshot: Record<string, unknown> = {
       ok: true,
       uptimeSeconds: Math.max(0, Math.floor((nowMs - this.startedAtMs) / 1000)),
       requests: {
@@ -75,5 +103,16 @@ export class Metrics {
         byPath,
       },
     };
+    if (this.integrationProvider !== undefined) {
+      try {
+        const integration = this.integrationProvider();
+        if (integration !== undefined && integration !== null && typeof integration === "object") {
+          snapshot.integration = integration;
+        }
+      } catch {
+        // A failing integration status must never break /metrics.
+      }
+    }
+    return snapshot;
   }
 }
