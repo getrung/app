@@ -1,0 +1,13 @@
+{
+  "name": "@rung/auth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rung auth: API keys (sha256 at rest, prefix lookup, revoke, scopes), wallet challenge-response (ed25519 via node:crypto), signed session tokens, token-bucket rate limiter, constant-time compares. Zero dependencies.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\""
+  }
+}
