@@ -45,10 +45,15 @@ services:
     environment:
       # Normalize the container-internal bind regardless of host port.
       RUNG_API_PORT: "8787"
+      # Durable ladder store location inside the container. Overriding these
+      # two here (env_file values lose) keeps the store on the volume no
+      # matter what .env carries; run `docker compose config` to verify.
       RUNG_STORE_DIR: /var/lib/rung/store
     volumes:
-      # Persisted store (reserved for the persistence lane; the current API
-      # is stateless but the layout must not change underneath it later).
+      # Durable ladder store (atomic writes + rotating backups on this
+      # volume). Removing the volume removes every stored ladder; the
+      # server refuses to start against a store it cannot recover (see
+      # deploy/README.md §6 for the corrupt-store recovery path).
       - rung-store:/var/lib/rung/store
     restart: unless-stopped
     read_only: true

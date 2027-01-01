@@ -1,7 +1,7 @@
 # Rung backend API image.
 #
-# Build from the repository root (the API imports packages/core by relative
-# path, so the context must contain both):
+# Build from the repository root (the API imports packages/* by relative
+# path, so the context must contain the API and every package it pulls in):
 #
 #   docker build -f deploy/Dockerfile -t rung-api:local .
 #
@@ -9,7 +9,8 @@
 #   - node:24-alpine base, no build toolchain, zero npm dependencies to
 #     install (the backend uses Node built-ins only);
 #   - runs as the image's unprivileged `node` user (uid 1000), never root;
-#   - read-only root filesystem compatible (no writes outside the store dir);
+#   - read-only root filesystem compatible: the ONLY writable path is the
+#     store volume /var/lib/rung/store (ladders persist there);
 #   - HEALTHCHECK hits /health on the loopback interface only.
 FROM node:24-alpine
 
@@ -18,19 +19,47 @@ ENV NODE_ENV=production
 # network namespace (see deploy/docker-compose.yml) or the port is published
 # bound to the host loopback only.
 ENV RUNG_API_PORT=8787
+# Ladders persist in the store volume. Without this directory the server
+# REFUSES to start in a non-test process (fail closed: it will not serve
+# ladders from memory it loses on restart). See deploy/.env.example for the
+# full contract, including RUNG_STORE_BACKEND=memory for ephemeral runs.
+ENV RUNG_STORE_DIR=/var/lib/rung/store
 
 WORKDIR /app
 
-# Zero-dependency backend: no npm install step exists or is needed. Copy only
-# what the server imports, and own it to the runtime user.
+# Zero-dependency backend: no npm install step exists or is needed. Copy the
+# server and EVERY package its source graph imports (relative imports reach
+# into packages/), and own them to the runtime user:
+#   - packages/core    ladder math + validation
+#   - packages/store   durable file store (apps/api/src/store.ts)
+#   - packages/auth    hashed API-key primitives
+#   - packages/notify  outbox + delivery channels
+#   - packages/jobs    scheduler + durable job store
+#   - packages/ops     logging/audit/health helpers
+#   - packages/chain   read-only chain status adapter
+# core and store are imported by the server itself; the rest are imported by
+# the integration wiring that lands with the server (copies are harmless
+# until then and keep one image layout for the merged state).
 COPY --chown=node:node apps/api/package.json apps/api/package.json
-COPY --chown=node:node packages/core/package.json packages/core/package.json
 COPY --chown=node:node apps/api/src/ apps/api/src/
+COPY --chown=node:node packages/core/package.json packages/core/package.json
 COPY --chown=node:node packages/core/src/ packages/core/src/
+COPY --chown=node:node packages/store/package.json packages/store/package.json
+COPY --chown=node:node packages/store/src/ packages/store/src/
+COPY --chown=node:node packages/auth/package.json packages/auth/package.json
+COPY --chown=node:node packages/auth/src/ packages/auth/src/
+COPY --chown=node:node packages/notify/package.json packages/notify/package.json
+COPY --chown=node:node packages/notify/src/ packages/notify/src/
+COPY --chown=node:node packages/jobs/package.json packages/jobs/package.json
+COPY --chown=node:node packages/jobs/src/ packages/jobs/src/
+COPY --chown=node:node packages/ops/package.json packages/ops/package.json
+COPY --chown=node:node packages/ops/src/ packages/ops/src/
+COPY --chown=node:node packages/chain/package.json packages/chain/package.json
+COPY --chown=node:node packages/chain/src/ packages/chain/src/
 
-# Reserved for the persistence lane: the store volume is the only writable
-# path (the current API is stateless, but the mount must pre-exist so a
-# stateful future version starts with the same layout).
+# The store volume is the only writable path. Pre-creating it owned by the
+# runtime user means a fresh named volume (docker compose) inherits the
+# right ownership on first use instead of root-owning it.
 RUN mkdir -p /var/lib/rung/store \
   && chown node:node /var/lib/rung/store
 
