@@ -1,0 +1,13 @@
+{
+  "name": "@rung/jobs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rung jobs/scheduler: deterministic scheduler with injected clock, check-in reminders, expiry watcher, recoverable-rung detector, outbox dispatcher hook, leases, idempotent execution records, catch-up policies, graceful shutdown. Zero dependencies.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\""
+  }
+}
