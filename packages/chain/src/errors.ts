@@ -4,7 +4,9 @@
  * The adapter throws {@link ChainError} with a stable `code` so callers (and
  * later lanes) can branch on failures without string matching. The code set
  * is fixed by the lane brief: NOT_CONNECTED, WRONG_ACTOR, TOO_EARLY,
- * TOO_LATE, ALREADY_CLOSED, INACTIVE_WALLET, UNKNOWN_INSTANCE, VALIDATION.
+ * TOO_LATE, ALREADY_CLOSED, INACTIVE_WALLET, UNKNOWN_INSTANCE, VALIDATION —
+ * extended by the RPC lane with SPEND_DISABLED, RPC_ERROR, RPC_TIMEOUT,
+ * RPC_MALFORMED and NOT_ALLOWED (loopback policy).
  */
 
 /** Every error code this package emits. */
@@ -24,7 +26,21 @@ export type ChainErrorCode =
   /** No instance or object with the given id exists. */
   | "UNKNOWN_INSTANCE"
   /** Invalid arguments, malformed terms, insufficient balance, bad receipt. */
-  | "VALIDATION";
+  | "VALIDATION"
+  /**
+   * A signing/spending action was attempted without the explicit
+   * spend-enable flag and per-action amount confirmation, or the
+   * confirmation amount did not match. Spending fails closed.
+   */
+  | "SPEND_DISABLED"
+  /** The node returned a JSON-RPC error object. */
+  | "RPC_ERROR"
+  /** The RPC request timed out or the connection failed before a response. */
+  | "RPC_TIMEOUT"
+  /** The node's response was not a valid JSON-RPC 2.0 result envelope. */
+  | "RPC_MALFORMED"
+  /** The requested RPC endpoint is not permitted by the network policy. */
+  | "NOT_ALLOWED";
 
 /** Base error for the Rung chain adapter. */
 export class ChainError extends Error {
