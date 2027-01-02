@@ -31,10 +31,12 @@ import { getCore, type CoreSurface, type MicroNoid } from "./core-adapter.ts";
 import { summarizeCheckin, unknownCompletedIndexes, planCheckin } from "./checkin.ts";
 import { filterDiscovery } from "./discovery.ts";
 import { isRungError } from "./core-errors.ts";
-import { StoreError, type Authenticator, type JobQueue, type LadderStore, type Notifier } from "./ports.ts";
+import { StoreError, type Authenticator, type CheckinSignatureVerifier, type JobQueue, type LadderStore, type Notifier } from "./ports.ts";
+import { MldsaCheckinVerifier } from "../../../packages/mldsa/src/index.ts";
 import { InMemoryLadderStore, PersistentLadderStore } from "./store.ts";
 import { InMemoryJobQueue, InMemoryNotifier, resolveLadderStoreFromEnv } from "./defaults.ts";
 import { API_KEY_HEADER, ApiKeyAuthenticator } from "./auth.ts";
+import { importPublicKey } from "../../../packages/mldsa/src/keys.ts";
 import { DEFAULT_RATE_LIMIT, RateLimiter, type RateLimitOptions } from "./ratelimit.ts";
 import { Metrics } from "./metrics.ts";
 import { startIntegrations, type IntegrationsHandle } from "./integrations.ts";
@@ -453,6 +455,19 @@ export interface RequestHandlerOptions {
    * documented Metrics.setIntegrationProvider).
    */
   metrics?: Metrics;
+  /**
+   * ML-DSA check-in signature authorization. Provide either a
+   * {@link CheckinSignatureVerifier} or `{ keys: { keyId: publicKeyHex } }`
+   * (built into a fail-closed registry verifier from packages/mldsa).
+   *
+   * UNSET means the layer is disabled and check-ins behave exactly as
+   * before — a deployment decision made explicitly, never a fallback. When
+   * set, every recorded check-in must carry a valid ML-DSA (FIPS 204)
+   * signature over the exact ladder/rung/actor/height being acted on;
+   * missing, malformed or invalid proofs are denied before any state
+   * changes.
+   */
+  checkinSignatures?: CheckinSignatureVerifier | { keys: Record<string, string> };
 }
 
 /** Normalize the injected/constructed auth into an Authenticator. */
@@ -469,6 +484,29 @@ function resolveAuth(auth: RequestHandlerOptions["auth"]): Authenticator {
   throw new Error("auth option must be an Authenticator or { apiKeys }");
 }
 
+/**
+ * Normalize the ML-DSA check-in signature option into a verifier, or leave
+ * it undefined when the layer is deliberately disabled. A malformed config
+ * (bad key hex, zero keys) must STOP startup, not degrade into denials.
+ */
+function resolveCheckinSignatures(
+  checkinSignatures: RequestHandlerOptions["checkinSignatures"],
+): CheckinSignatureVerifier | undefined {
+  if (checkinSignatures === undefined) {
+    return undefined;
+  }
+  if (
+    "verify" in checkinSignatures &&
+    typeof (checkinSignatures as CheckinSignatureVerifier).verify === "function"
+  ) {
+    return checkinSignatures as CheckinSignatureVerifier;
+  }
+  if ("keys" in checkinSignatures && checkinSignatures.keys !== null && typeof checkinSignatures.keys === "object") {
+    return new MldsaCheckinVerifier({ publicKeys: checkinSignatures.keys });
+  }
+  throw new Error("checkinSignatures option must be a CheckinSignatureVerifier or { keys }");
+}
+
 /** Build the request handler; injectable ports make server logic testable. */
 export function createRequestHandler(options: RequestHandlerOptions = {}) {
   const store = options.store ?? new InMemoryLadderStore();
@@ -482,6 +520,7 @@ export function createRequestHandler(options: RequestHandlerOptions = {}) {
   // would never consume any quota: auth returns before the main limiter.
   const preAuthLimiter = new RateLimiter(options.rateLimit ?? {});
   const metrics = options.metrics ?? new Metrics();
+  const checkinSignatures = resolveCheckinSignatures(options.checkinSignatures);
 
   const deps = (): LadderDeps => ({
     // Resolved per request by the caller; stored handlers receive it lazily.
@@ -491,6 +530,7 @@ export function createRequestHandler(options: RequestHandlerOptions = {}) {
     jobs,
     nowMs: () => Date.now(),
     newId: () => `lddr-${crypto.randomUUID()}`,
+    ...(checkinSignatures !== undefined ? { checkinSignatures } : {}),
   });
   let cachedCore: CoreSurface | undefined;
 
@@ -965,6 +1005,46 @@ async function runEntrypoint(): Promise<void> {
     .map((o) => o.trim())
     .filter((o) => o.length > 0);
 
+  // ---- 1b. ML-DSA check-in signature keys (quantum-safe authorization) ----
+  // Absent/blank = the layer is DISABLED (explicit deployment decision;
+  // check-ins behave as before). When set, every recorded check-in must
+  // carry a valid ML-DSA (FIPS 204) signature over the exact ladder/rung/
+  // actor/height being acted on. Format: comma-separated "keyId:publicKeyHex"
+  // pairs of ML-DSA-65 PUBLIC keys — these are registry entries, NOT
+  // secrets, so echoing the id in an error is safe; a malformed value stops
+  // startup (fail closed) exactly like a malformed RUNG_API_KEYS.
+  let checkinSignatureKeys: Record<string, string> | undefined;
+  const rawCheckinKeys = process.env.RUNG_CHECKIN_MLDSA_KEYS;
+  if (rawCheckinKeys !== undefined && rawCheckinKeys.trim().length > 0) {
+    const keys: Record<string, string> = {};
+    for (const segment of rawCheckinKeys.split(",")) {
+      const pair = segment.trim();
+      const idx = pair.indexOf(":");
+      if (pair.length === 0 || idx <= 0 || idx === pair.length - 1) {
+        die(`invalid RUNG_CHECKIN_MLDSA_KEYS: malformed entry "${pair}" (expected keyId:publicKeyHex)`);
+      }
+      const keyId = pair.slice(0, idx).trim();
+      const publicKeyHex = pair.slice(idx + 1).trim();
+      if (keyId.length === 0 || publicKeyHex.length === 0) {
+        die(`invalid RUNG_CHECKIN_MLDSA_KEYS: keyId and publicKeyHex must be non-empty`);
+      }
+      if (keyId in keys) {
+        die(`invalid RUNG_CHECKIN_MLDSA_KEYS: duplicate key id "${keyId}"`);
+      }
+      // Parse eagerly so a bad key stops startup instead of denying every
+      // later check-in with a confusing verification failure.
+      try {
+        importPublicKey(publicKeyHex);
+      } catch (err) {
+        die(`invalid RUNG_CHECKIN_MLDSA_KEYS: key "${keyId}": ${
+          err instanceof Error ? err.message : String(err)
+        }`);
+      }
+      keys[keyId] = publicKeyHex;
+    }
+    checkinSignatureKeys = keys;
+  }
+
   // ---- 2. Ladder store from the environment (fail closed) ------------------
   // Always resolved BEFORE startServer; a rejection exits 1. With
   // RUNG_STORE_DIR set this opens the durable persistent store (a corrupt
@@ -1056,6 +1136,7 @@ async function runEntrypoint(): Promise<void> {
     store: resolved.store,
     auth: { apiKeys },
     allowedOrigins,
+    ...(checkinSignatureKeys !== undefined ? { checkinSignatures: { keys: checkinSignatureKeys } } : {}),
   }).catch((err: unknown) =>
     die(err instanceof Error ? err.message : String(err)),
   );

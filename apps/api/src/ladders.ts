@@ -22,6 +22,7 @@ import { heirRecoverableStatus, ladderStatusAt, requireHeightParam } from "./hei
 import type { HeirStatus, LadderStatusView } from "./heir.ts";
 import {
   StoreError,
+  type CheckinSignatureVerifier,
   type JobQueue,
   type LadderStore,
   type NewLadder,
@@ -41,6 +42,13 @@ export interface LadderDeps {
   jobs: JobQueue;
   nowMs: () => number;
   newId: () => string;
+  /**
+   * ML-DSA check-in signature verifier. UNDEFINED means the layer is
+   * disabled (deployment decision; the check-in flow behaves as before).
+   * When configured, every recorded check-in MUST carry a valid signature
+   * over the exact fields being acted on — fail closed on absence too.
+   */
+  checkinSignatures?: CheckinSignatureVerifier;
 }
 
 // ---------------------------------------------------------------------------
@@ -323,7 +331,43 @@ export interface CheckinRecordResult {
   status: LadderStatusView;
 }
 
-const RECORD_FIELDS = ["index", "actor", "height"] as const;
+const RECORD_FIELDS = ["index", "actor", "height", "mldsa"] as const;
+
+/**
+ * The ML-DSA signature block of a check-in record. Presence is only allowed
+ * when signature verification is configured; `keyId` names a REGISTERED
+ * server-side key (the client never sends key material).
+ */
+interface MldsaProofBody {
+  keyId: string;
+  signatureBase64: string;
+}
+
+/** Parse and strictly shape-check the optional mldsa proof block. */
+function parseMldsaProof(value: unknown): MldsaProofBody {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new ValidationError("VALIDATION", "mldsa must be an object");
+  }
+  const raw = value as Record<string, unknown>;
+  const keyId = requireField(raw, "keyId");
+  if (typeof keyId !== "string" || keyId.length === 0 || keyId.length > 128) {
+    throw new ValidationError("VALIDATION", "mldsa.keyId must be 1-128 chars");
+  }
+  const signatureBase64 = requireField(raw, "signatureBase64");
+  if (
+    typeof signatureBase64 !== "string" ||
+    signatureBase64.length === 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(signatureBase64)
+  ) {
+    throw new ValidationError("VALIDATION", "mldsa.signatureBase64 must be base64");
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== "keyId" && key !== "signatureBase64") {
+      throw new ValidationError("VALIDATION", `unknown field: mldsa.${key}`);
+    }
+  }
+  return { keyId, signatureBase64 };
+}
 
 export async function recordCheckin(
   deps: LadderDeps,
@@ -340,6 +384,50 @@ export async function recordCheckin(
     throw new ValidationError("VALIDATION", 'actor must be "owner" or "heir"');
   }
   const height = requireNonNegativeInt(body, "height");
+
+  // ---- ML-DSA check-in authorization (quantum-safe layer) --------------
+  // Fail closed both ways: with the verifier configured, an absent or
+  // invalid signature denies the check-in BEFORE any state changes; without
+  // one configured the flow is exactly as before (explicit opt-in only).
+  if (deps.checkinSignatures !== undefined) {
+    const proofField = body.mldsa;
+    if (proofField === undefined) {
+      throw new ValidationError(
+        "VALIDATION",
+        "missing field: mldsa (check-in signature authorization is enforced)",
+      );
+    }
+    const proof = parseMldsaProof(proofField);
+    // Signature payload is the exact already-validated state being acted
+    // on, so nothing can be signed for one rung/height and replayed for
+    // another.
+    try {
+      deps.checkinSignatures.verify({
+        ladderId: id,
+        index,
+        actor,
+        height,
+        keyId: proof.keyId,
+        signatureBase64: proof.signatureBase64,
+      });
+    } catch (err) {
+      // Typed crypto denials surface as FORBIDDEN (the request was
+      // authenticated but not authorized to check in); anything the
+      // verifier surfaces as a caller bug is VALIDATION.
+      if (err instanceof ValidationError) throw err;
+      throw new ValidationError(
+        "FORBIDDEN",
+        err instanceof Error ? err.message : "check-in signature verification failed",
+      );
+    }
+  } else if (body.mldsa !== undefined) {
+    // Feature off but a proof was sent: reject rather than silently ignore,
+    // so clients never believe a signature did anything.
+    throw new ValidationError(
+      "VALIDATION",
+      "mldsa given but check-in signature authorization is not configured",
+    );
+  }
 
   const rung = ladder.rungs.find((r) => r.index === index);
   if (rung === undefined) {
