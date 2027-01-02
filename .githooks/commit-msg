@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# commit-msg hook: final scrub of the completed commit message.
+# prepare-commit-msg runs before the editor opens, so a footer typed in the
+# editor would slip past it. This hook sees the final message and strips any
+# agent attribution lines before the commit is created.
+set -euo pipefail
+msg_file="$1"
+tmp="$(mktemp)"
+awk '
+{
+  line = $0
+  lower = tolower(line)
+  # Drop leading markdown decoration for the match, like the sibling hook.
+  stripped = lower
+  sub(/^[[:space:]*_>-]+/, "", stripped)
+  # "Generated with <anything>" is always tool attribution.
+  if (stripped ~ /^generated[[:space:]]+with[[:space:]]+/) next
+  # Co-authored-by: match agent names in the display-name part only (before
+  # the <email>), so a human domain like alice@ai.example.com is never a
+  # false positive.
+  if (stripped ~ /^co-authored-by:/) {
+    namepart = stripped
+    sub(/<.*$/, "", namepart)
+    if (namepart ~ /[^a-z](claude|codex|gemini|glm|copilot|gpt|deepseek|mistral|qwen|llama|kimi|grok|assistant|agent|ai)[^a-z]/) next
+    # Email-domain-only agents ("noreply@anthropic.com" style) get caught by
+    # the known local part in the address: claude@... etc.
+    if (stripped ~ /<(claude|codex|gemini|glm|copilot|gpt|deepseek|noreply@anthropic\.com)@/) next
+  }
+  print line
+}' "$msg_file" > "$tmp" || true
+printf '%s\n' "$(cat "$tmp")" > "$msg_file"
+rm -f "$tmp"
+exit 0

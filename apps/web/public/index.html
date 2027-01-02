@@ -1,0 +1,1545 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0E3B2E" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Rung — digital inheritance for NOID, one rung at a time</title>
+    <meta
+      name="description"
+      content="If you go silent, your family receives your NOID one rung at a time — and one tap from you stops it. No custody, no subscription."
+    />
+    <link rel="canonical" href="https://rung.sieralabs.com/" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230E3B2E'/%3E%3Cg fill='none' stroke='%23C9A86A' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M9 23V13'/%3E%3Cpath d='M16 23V8'/%3E%3Cpath d='M23 23V16'/%3E%3C/g%3E%3C/svg%3E" />
+
+    <!-- Open Graph / social -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Rung — digital inheritance for NOID" />
+    <meta
+      property="og:description"
+      content="If you go silent, your family receives your NOID one rung at a time — and one tap from you stops it."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!-- Inline CSS keeps the page dependency-free and first-paint fast. -->
+    <script>
+      // Runs before first paint: marks that JS is available so the scroll
+      // reveal CSS may hide .reveal elements pre-animation. Without JS the
+      // class never lands and every .reveal stays visible.
+      document.documentElement.classList.add("js");
+    </script>
+    <style>
+      /* ---------------------------------------------------------------
+         Rung landing — "Vault Green" palette
+         Deep emerald #0E3B2E · mid green #1F6F54 · cream surfaces
+         #F5EDE3 / #F6FBF7 · thin gold #C9A86A for key numbers + CTA.
+         Calm, dignified digital-legacy feel. No black dashboard, no purple,
+         no mint. Motion is tasteful scroll reveal with a full
+         prefers-reduced-motion fallback.
+         --------------------------------------------------------------- */
+
+      :root {
+        --green-900: #0e3b2e;
+        --green-700: #1f6f54;
+        --green-600: #2a8a68;
+        --cream: #f5ede3;
+        --surface: #f6fbf7;
+        --surface-2: #eef4ee;
+        --gold: #c9a86a;
+        --gold-strong: #b7964f;
+        /* Gold for TEXT on light surfaces: a deeper tone that passes WCAG AA
+           (5.29:1 on --surface per ui-ref a11y_check). The thin #C9A86A gold
+           itself stays reserved for the primary button, key numbers on dark
+           backgrounds and decorative accents, never small text on cream. */
+        --gold-text: #82641f;
+        --ink: #14241d;
+        --ink-soft: #46615a;
+        --line: #d8e3da;
+        --line-strong: #c2d2c5;
+        --shadow-sm: 0 1px 2px rgba(14, 59, 46, 0.06);
+        --shadow-md: 0 10px 30px -12px rgba(14, 59, 46, 0.18);
+        --shadow-lg: 0 24px 60px -20px rgba(14, 59, 46, 0.28);
+        --radius: 14px;
+        --radius-lg: 22px;
+        --maxw: 1120px;
+        --gutter: clamp(20px, 5vw, 40px);
+        --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          Helvetica, Arial, sans-serif;
+        --serif: "Fraunces", "Iowan Old Style", "Georgia", "Times New Roman",
+          serif;
+      }
+
+      /* Fonts: self-hosted fallback is the system stack; Google Fonts only
+         enhances when the network is available, never blocks first paint. */
+      @font-face {
+        font-family: "Fraunces";
+        font-style: normal;
+        font-weight: 400 600;
+        font-display: swap;
+        src: local("Fraunces"), local("Georgia");
+      }
+      @font-face {
+        font-family: "Inter";
+        font-style: normal;
+        font-weight: 400 700;
+        font-display: swap;
+        src: local("Inter"), local("Segoe UI");
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+        -webkit-text-size-adjust: 100%;
+      }
+
+      body {
+        margin: 0;
+        font-family: var(--font);
+        color: var(--ink);
+        background: var(--cream);
+        line-height: 1.6;
+        font-size: clamp(16px, 1.05rem, 17px);
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+        overflow-x: hidden;
+      }
+
+      /* Decorative cream→surface wash so the page never reads as flat
+         off-white, without crossing into a dashboard gradient. */
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        background:
+          radial-gradient(
+            1200px 600px at 80% -10%,
+            rgba(31, 111, 84, 0.06),
+            transparent 60%
+          ),
+          radial-gradient(
+            900px 500px at 0% 0%,
+            rgba(201, 168, 106, 0.07),
+            transparent 55%
+          ),
+          linear-gradient(180deg, var(--surface) 0%, var(--cream) 40%);
+      }
+
+      a {
+        color: var(--green-700);
+        text-underline-offset: 3px;
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--gold-strong);
+        outline-offset: 2px;
+        border-radius: 6px;
+      }
+
+      img {
+        max-width: 100%;
+        display: block;
+      }
+
+      .wrap {
+        max-width: var(--maxw);
+        margin-inline: auto;
+        padding-inline: var(--gutter);
+      }
+
+      /* ---------------- Skip link (a11y) ---------------- */
+      .skip {
+        position: absolute;
+        left: 12px;
+        top: -60px;
+        background: var(--green-900);
+        color: #fff;
+        padding: 10px 16px;
+        border-radius: 8px;
+        z-index: 100;
+        transition: top 0.15s ease;
+      }
+      .skip:focus {
+        top: 12px;
+      }
+
+      /* ---------------- Header ---------------- */
+      header.site {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        background: rgba(245, 237, 227, 0.82);
+        backdrop-filter: saturate(140%) blur(10px);
+        -webkit-backdrop-filter: saturate(140%) blur(10px);
+        border-bottom: 1px solid var(--line);
+      }
+      .nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding-block: clamp(12px, 2vw, 16px);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-family: var(--serif);
+        font-weight: 600;
+        font-size: 1.25rem;
+        letter-spacing: 0.02em;
+        color: var(--green-900);
+        text-decoration: none;
+      }
+      .brand .mark {
+        width: 30px;
+        height: 30px;
+        flex: none;
+      }
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: clamp(14px, 2.4vw, 28px);
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .nav-links a {
+        color: var(--ink-soft);
+        text-decoration: none;
+        font-size: 0.95rem;
+        font-weight: 500;
+        padding: 6px 2px;
+      }
+      .nav-links a:hover {
+        color: var(--green-900);
+      }
+      .nav-cta {
+        background: var(--green-900);
+        color: #fff;
+        padding: 10px 18px;
+        border-radius: 999px;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 0.92rem;
+        box-shadow: var(--shadow-sm);
+        transition: transform 0.15s ease, background 0.15s ease;
+      }
+      .nav-cta:hover {
+        background: var(--green-700);
+        transform: translateY(-1px);
+      }
+      @media (max-width: 720px) {
+        .nav-links {
+          display: none;
+        }
+      }
+
+      /* ---------------- Buttons ---------------- */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 14px 24px;
+        border-radius: 999px;
+        font-weight: 600;
+        font-size: 1rem;
+        text-decoration: none;
+        border: 1px solid transparent;
+        cursor: pointer;
+        transition: transform 0.15s ease, box-shadow 0.15s ease,
+          background 0.15s ease, color 0.15s ease;
+      }
+      .btn-primary {
+        background: var(--gold);
+        color: #2a1d05;
+        box-shadow: var(--shadow-md);
+      }
+      .btn-primary:hover {
+        background: var(--gold-strong);
+        transform: translateY(-2px);
+      }
+      .btn-ghost {
+        background: transparent;
+        color: var(--green-900);
+        border-color: var(--line-strong);
+      }
+      .btn-ghost:hover {
+        background: var(--surface-2);
+        border-color: var(--green-700);
+      }
+
+      /* ---------------- Hero ---------------- */
+      .hero {
+        position: relative;
+        padding-block: clamp(40px, 7vw, 84px) clamp(32px, 5vw, 60px);
+        overflow: hidden;
+      }
+      .hero-grid {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: clamp(32px, 5vw, 64px);
+        align-items: center;
+      }
+      @media (max-width: 880px) {
+        .hero-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--green-700);
+        background: var(--surface);
+        border: 1px solid var(--line);
+        padding: 6px 12px;
+        border-radius: 999px;
+        margin-bottom: 22px;
+      }
+      .eyebrow .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--gold);
+      }
+      h1.hero-title {
+        font-family: var(--serif);
+        font-weight: 600;
+        font-size: clamp(2.1rem, 5.4vw, 3.7rem);
+        line-height: 1.05;
+        letter-spacing: -0.01em;
+        margin: 0 0 18px;
+        color: var(--green-900);
+      }
+      h1.hero-title .accent {
+        color: var(--gold-text);
+        font-style: italic;
+      }
+      .hero-lede {
+        font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+        color: var(--ink-soft);
+        max-width: 46ch;
+        margin: 0 0 28px;
+      }
+      .hero-ctas {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      .hero-note {
+        margin-top: 18px;
+        font-size: 0.88rem;
+        color: var(--ink-soft);
+      }
+      .hero-note strong {
+        color: var(--green-900);
+      }
+
+      /* Hero visual: a calm ladder illustration in emerald/gold. The SVG is a
+         static poster; when WebGL is available a <canvas> is layered above
+         it and the Three.js scene renders the ladder in 3D. */
+      .hero-visual {
+        position: relative;
+        aspect-ratio: 1 / 1;
+        max-width: 460px;
+        margin-inline: auto;
+        width: 100%;
+      }
+      .hero-visual canvas {
+        position: absolute;
+        /* bottom band reserved for the amount counter: top 6% + height 79%
+           ends at 85%, leaving the strip below for the counter pill. */
+        inset: 6% 8% auto 8%;
+        height: 79%;
+        width: 84%;
+        z-index: 2; /* above the card, below nothing */
+        display: block;
+      }
+      /* Example amount label that physically climbs the 3D ladder. The
+         scene drives both its number and its vertical position each frame:
+         the pill rises rung by rung with the amount, so the label sits next
+         to the rung it has just reached. Markup ships at the final position
+         (top of the ladder — the reduced-motion / no-JS static state). The
+         scene repositions it when motion is allowed. */
+      .hero-amount {
+        position: absolute;
+        left: 50%;
+        bottom: 4%;
+        transform: translateX(-50%);
+        z-index: 3; /* above canvas + poster */
+        text-align: center;
+        pointer-events: none;
+        background: rgba(246, 251, 247, 0.88);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 6px 16px 7px;
+        box-shadow: var(--shadow-sm);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        /* The scene moves the pill every frame while it climbs, so no CSS
+           transition: the climb itself is already eased. Under reduced
+           motion or without JS the pill stays at its markup position. */
+        will-change: transform;
+      }
+      .hero-amount .amt-line {
+        font-family: var(--serif);
+        font-weight: 600;
+        font-size: clamp(1.15rem, 2vw, 1.5rem);
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .hero-amount .amt {
+        color: var(--gold-text);
+        font-variant-numeric: tabular-nums;
+      }
+      .hero-amount .unit {
+        font-size: 0.66em;
+        color: var(--ink-soft);
+        margin-left: 5px;
+        letter-spacing: 0.04em;
+      }
+      .hero-amount .cap {
+        display: block;
+        margin-top: 2px;
+        font-family: var(--font);
+        font-size: 0.6rem;
+        font-weight: 600;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--ink-soft);
+      }
+      .hero-visual .card {
+        position: absolute;
+        inset: 6% 8% auto 8%;
+        height: 79%;
+        background: linear-gradient(
+          160deg,
+          var(--surface) 0%,
+          var(--surface-2) 100%
+        );
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-lg);
+        overflow: hidden;
+      }
+      .hero-visual .card::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          120% 80% at 50% 0%,
+          rgba(201, 168, 106, 0.12),
+          transparent 60%
+        );
+        pointer-events: none;
+      }
+      .hero-visual svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      /* ---------------- Section primitives ---------------- */
+      section.block {
+        padding-block: clamp(44px, 6vw, 76px);
+      }
+      .section-head {
+        max-width: 640px;
+        margin-bottom: clamp(32px, 4vw, 52px);
+      }
+      .section-head.center {
+        margin-inline: auto;
+        text-align: center;
+      }
+      .kicker {
+        font-size: 0.8rem;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--gold-text);
+        margin-bottom: 12px;
+      }
+      h2.section-title {
+        font-family: var(--serif);
+        font-weight: 600;
+        font-size: clamp(1.6rem, 3.4vw, 2.4rem);
+        line-height: 1.12;
+        letter-spacing: -0.01em;
+        color: var(--green-900);
+        margin: 0 0 14px;
+      }
+      .section-lede {
+        color: var(--ink-soft);
+        font-size: 1.08rem;
+        margin: 0;
+      }
+
+      /* ---------------- Problem: all-at-once vs nothing ---------------- */
+      .contrast {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
+      }
+      @media (max-width: 760px) {
+        .contrast {
+          grid-template-columns: 1fr;
+        }
+      }
+      .contrast-card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        padding: clamp(24px, 3vw, 34px);
+        box-shadow: var(--shadow-sm);
+      }
+      .contrast-card.bad {
+        border-color: rgba(180, 70, 60, 0.28);
+        background: linear-gradient(180deg, #fbf2ee 0%, var(--surface) 100%);
+      }
+      .contrast-card.good {
+        border-color: var(--line-strong);
+        background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+      }
+      .contrast-card h3 {
+        font-family: var(--serif);
+        font-size: 1.25rem;
+        margin: 0 0 10px;
+        color: var(--green-900);
+      }
+      .contrast-card.bad h3 {
+        color: #9a4a3f;
+      }
+      .contrast-card p {
+        color: var(--ink-soft);
+        margin: 0;
+      }
+      .contrast-tag {
+        display: inline-block;
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        padding: 4px 10px;
+        border-radius: 999px;
+        margin-bottom: 14px;
+      }
+      .contrast-card.bad .contrast-tag {
+        background: rgba(180, 70, 60, 0.12);
+        color: #9a4a3f;
+      }
+      .contrast-card.good .contrast-tag {
+        background: rgba(31, 111, 84, 0.12);
+        color: var(--green-700);
+      }
+
+      /* ---------------- How it works: 3 steps ---------------- */
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+        counter-reset: step;
+      }
+      @media (max-width: 820px) {
+        .steps {
+          grid-template-columns: 1fr;
+        }
+      }
+      .step {
+        position: relative;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        padding: clamp(26px, 3vw, 34px);
+        box-shadow: var(--shadow-sm);
+      }
+      .step .num {
+        counter-increment: step;
+        display: inline-grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: var(--green-900);
+        color: var(--gold);
+        font-family: var(--serif);
+        font-weight: 600;
+        font-size: 1.15rem;
+        margin-bottom: 18px;
+      }
+      .step .num::before {
+        content: counter(step);
+      }
+      .step h3 {
+        font-family: var(--serif);
+        font-size: 1.3rem;
+        margin: 0 0 8px;
+        color: var(--green-900);
+      }
+      .step p {
+        color: var(--ink-soft);
+        margin: 0;
+      }
+
+      /* ---------------- Why gradual (one rung at risk) ---------------- */
+      .rung-risk {
+        background: linear-gradient(180deg, var(--green-900) 0%, #0a2c22 100%);
+        color: #eaf3ee;
+        border-radius: var(--radius-lg);
+        padding: clamp(32px, 5vw, 60px);
+        box-shadow: var(--shadow-lg);
+        overflow: hidden;
+        position: relative;
+      }
+      .rung-risk::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          80% 120% at 100% 0%,
+          rgba(201, 168, 106, 0.14),
+          transparent 55%
+        );
+        pointer-events: none;
+      }
+      .rung-risk .kicker {
+        color: var(--gold);
+      }
+      .rung-risk h2.section-title {
+        color: #fff;
+      }
+      .rung-risk .section-lede {
+        color: #c7d9cf;
+      }
+      .rung-bars {
+        display: flex;
+        align-items: flex-end;
+        gap: 14px;
+        height: 200px;
+        margin-top: 36px;
+        padding-top: 8px;
+      }
+      .rung-bars .bar {
+        flex: 1;
+        border-radius: 10px 10px 4px 4px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(201, 168, 106, 0.35);
+        position: relative;
+      }
+      .rung-bars .bar.active {
+        background: linear-gradient(180deg, var(--gold) 0%, var(--gold-strong) 100%);
+        border-color: var(--gold);
+        box-shadow: 0 0 24px rgba(201, 168, 106, 0.45);
+      }
+      .rung-bars .bar .lbl {
+        position: absolute;
+        bottom: -26px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 0.72rem;
+        color: #c7d9cf;
+      }
+      .runk-bars-caption {
+        margin-top: 44px;
+        color: #c7d9cf;
+        font-size: 0.92rem;
+      }
+      .runk-bars-caption strong {
+        color: var(--gold);
+      }
+
+      /* ---------------- Trust / proof strip ---------------- */
+      .proof-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 16px;
+      }
+      @media (max-width: 880px) {
+        .proof-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+      .proof {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 26px 22px;
+        text-align: center;
+        box-shadow: var(--shadow-sm);
+      }
+      .proof .figure {
+        font-family: var(--serif);
+        font-weight: 600;
+        font-size: clamp(1.7rem, 3vw, 2.2rem);
+        color: var(--gold-text);
+        line-height: 1;
+        margin-bottom: 10px;
+      }
+      .proof .label {
+        font-size: 0.9rem;
+        color: var(--ink-soft);
+      }
+
+      /* ---------------- FAQ ---------------- */
+      .faq {
+        max-width: 760px;
+        margin-inline: auto;
+      }
+      .faq details {
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--surface);
+        margin-bottom: 12px;
+        box-shadow: var(--shadow-sm);
+        overflow: hidden;
+      }
+      .faq details[open] {
+        border-color: var(--line-strong);
+      }
+      .faq summary {
+        list-style: none;
+        cursor: pointer;
+        padding: 20px 22px;
+        font-weight: 600;
+        color: var(--green-900);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        font-size: 1.02rem;
+      }
+      .faq summary::-webkit-details-marker {
+        display: none;
+      }
+      .faq summary .chev {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        transition: transform 0.2s ease;
+        color: var(--green-700);
+      }
+      .faq details[open] summary .chev {
+        transform: rotate(180deg);
+      }
+      .faq .answer {
+        padding: 0 22px 22px;
+        color: var(--ink-soft);
+      }
+      .faq .answer p {
+        margin: 0 0 10px;
+      }
+      .faq .answer p:last-child {
+        margin: 0;
+      }
+
+      /* ---------------- Final CTA ---------------- */
+      .cta-band {
+        text-align: center;
+        background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface) 100%);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        padding: clamp(40px, 6vw, 72px);
+        box-shadow: var(--shadow-sm);
+      }
+      .cta-band h2 {
+        font-family: var(--serif);
+        font-size: clamp(1.7rem, 3.6vw, 2.5rem);
+        color: var(--green-900);
+        margin: 0 0 14px;
+      }
+      .cta-band p {
+        color: var(--ink-soft);
+        max-width: 52ch;
+        margin: 0 auto 26px;
+      }
+
+      /* ---------------- Footer ---------------- */
+      footer.site {
+        border-top: 1px solid var(--line);
+        background: var(--surface);
+        padding-block: clamp(40px, 5vw, 56px) clamp(28px, 4vw, 40px);
+      }
+      .foot-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        justify-content: space-between;
+        align-items: flex-start;
+      }
+      .foot-brand {
+        max-width: 320px;
+      }
+      .foot-brand .brand {
+        margin-bottom: 12px;
+      }
+      .foot-brand p {
+        color: var(--ink-soft);
+        font-size: 0.92rem;
+        margin: 0;
+      }
+      .foot-links {
+        display: flex;
+        gap: 28px;
+        flex-wrap: wrap;
+        align-items: flex-start;
+      }
+      .foot-col h4 {
+        font-size: 0.78rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--ink-soft);
+        margin: 0 0 12px;
+      }
+      .foot-col ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .foot-col a {
+        color: var(--green-900);
+        text-decoration: none;
+        font-size: 0.95rem;
+      }
+      .foot-col a:hover {
+        text-decoration: underline;
+      }
+      .foot-bottom {
+        margin-top: 32px;
+        padding-top: 20px;
+        border-top: 1px solid var(--line);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.85rem;
+        color: var(--ink-soft);
+      }
+      .foot-bottom .siera {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .foot-bottom .siera .diamond {
+        width: 10px;
+        height: 10px;
+        background: var(--gold);
+        transform: rotate(45deg);
+        display: inline-block;
+      }
+
+      /* ---------------- Scroll reveal ---------------- */
+      /* The hidden pre-reveal state only applies when JS is running (the
+         inline script in <head> sets .js on <html>). Without JS every
+         .reveal stays fully visible — content must never depend on scripts. */
+      .js .reveal {
+        opacity: 0;
+        transform: translateY(22px);
+        transition: opacity 0.6s ease, transform 0.6s ease;
+        will-change: opacity, transform;
+      }
+      .js .reveal.in {
+        opacity: 1;
+        transform: none;
+      }
+
+      /* ---------------- Reduced motion ---------------- */
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+          scroll-behavior: auto !important;
+        }
+        .js .reveal {
+          opacity: 1;
+          transform: none;
+        }
+      }
+    </style>
+  </head>
+
+    <body>
+      <a class="skip" href="#main">Skip to content</a>
+
+      <header class="site">
+        <div class="wrap nav">
+          <a class="brand" href="#top" aria-label="Rung home">
+            <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="7" fill="#0E3B2E" />
+              <g fill="none" stroke="#C9A86A" stroke-width="2.4"
+                 stroke-linecap="round">
+                <path d="M9 23V13" />
+                <path d="M16 23V8" />
+                <path d="M23 23V16" />
+              </g>
+            </svg>
+            <span>Rung</span>
+          </a>
+          <nav aria-label="Primary">
+            <ul class="nav-links">
+              <li><a href="#problem">The problem</a></li>
+              <li><a href="#how">How it works</a></li>
+              <li><a href="#why">Why gradual</a></li>
+              <li><a href="#proof">Proof</a></li>
+              <li><a href="#faq">FAQ</a></li>
+            </ul>
+          </nav>
+          <a class="nav-cta" href="https://github.com/getrung/app">See the code</a>
+        </div>
+      </header>
+
+      <main id="main">
+        <span id="top" aria-hidden="true"></span>
+
+        <!-- ===================== HERO ===================== -->
+        <section class="hero wrap" aria-labelledby="hero-title">
+          <div class="hero-grid">
+            <div class="hero-copy">
+              <span class="eyebrow">
+                <span class="dot" aria-hidden="true"></span>
+                Digital inheritance for NOID
+              </span>
+              <h1 id="hero-title" class="hero-title">
+                If you go silent, your family receives your NOID
+                <span class="accent">one rung at a time</span> — and one tap
+                stops it.
+              </h1>
+              <p class="hero-lede">
+                Rung releases your inheritance gradually after a silence period
+                you choose. Not everything at once. Not nothing. A periodic
+                check-in from you keeps it paused — and one tap resets it.
+              </p>
+              <div class="hero-ctas">
+                <a class="btn btn-primary" href="https://github.com/getrung/app">
+                  See the code
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                       aria-hidden="true">
+                    <path d="M7 17L17 7M17 7H8M17 7V16" stroke="currentColor"
+                          stroke-width="2" stroke-linecap="round"
+                          stroke-linejoin="round" />
+                  </svg>
+                </a>
+                <a class="btn btn-ghost" href="#how">How it works</a>
+              </div>
+              <p class="hero-note">
+                <strong>Built for Parano1d — Finance &amp; Payments.</strong>
+                No custody, no subscription.
+              </p>
+            </div>
+
+            <div class="hero-visual reveal" aria-hidden="true">
+              <div class="card"></div>
+              <canvas id="hero-canvas" aria-hidden="true"></canvas>
+              <svg viewBox="0 0 400 400" role="img"
+                   aria-label="A ladder of rungs releasing one at a time">
+                <defs>
+                  <linearGradient id="rail" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#1F6F54" />
+                    <stop offset="1" stop-color="#0E3B2E" />
+                  </linearGradient>
+                  <linearGradient id="rungg" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#C9A86A" />
+                    <stop offset="1" stop-color="#B7964F" />
+                  </linearGradient>
+                </defs>
+                <!-- rails -->
+                <rect x="120" y="60" width="12" height="300" rx="6"
+                      fill="url(#rail)" />
+                <rect x="268" y="60" width="12" height="300" rx="6"
+                      fill="url(#rail)" />
+                <!-- rungs, bottom releases first -->
+                <g class="rungs">
+                  <rect x="120" y="320" width="160" height="14" rx="7"
+                        fill="url(#rungg)" opacity="1" />
+                  <rect x="120" y="262" width="160" height="14" rx="7"
+                        fill="url(#rungg)" opacity="0.55" />
+                  <rect x="120" y="204" width="160" height="14" rx="7"
+                        fill="url(#rungg)" opacity="0.32" />
+                  <rect x="120" y="146" width="160" height="14" rx="7"
+                        fill="url(#rungg)" opacity="0.18" />
+                  <rect x="120" y="88" width="160" height="14" rx="7"
+                        fill="url(#rungg)" opacity="0.1" />
+                </g>
+                <!-- pulse on the active rung. SMIL is not covered by the CSS
+                     reduced-motion override, so the inline script below pauses
+                     the whole SVG's animation clock under reduced motion. -->
+                <circle cx="200" cy="327" r="22" fill="none"
+                        stroke="#C9A86A" stroke-width="2" opacity="0.5">
+                  <animate attributeName="r" values="14;30;14"
+                           dur="2.6s" repeatCount="indefinite" />
+                  <animate attributeName="opacity" values="0.6;0;0.6"
+                           dur="2.6s" repeatCount="indefinite" />
+                </circle>
+              </svg>
+              <script>
+                // SMIL animations ignore the CSS prefers-reduced-motion
+                // override, so pause the SVG's animation clock directly when
+                // the user asked for reduced motion. Runs inline right after
+                // the SVG so the pulse never plays for reduced-motion users.
+                if (window.matchMedia("(prefers-reduced-motion: reduce)")
+                    .matches) {
+                  var _sv = document.currentScript.previousElementSibling;
+                  if (_sv && _sv.pauseAnimations) _sv.pauseAnimations();
+                }
+              </script>
+              <!-- Example amount counter. Ships at the final amount: this is
+                   the static reduced-motion / no-JS state. When motion is
+                   allowed the 3D scene resets it to 0 and climbs it rung by
+                   rung, lighting each rung as the amount reaches it. -->
+              <div class="hero-amount" aria-hidden="true">
+                <span class="amt-line"
+                  ><span class="amt" id="hero-amount-value">10,000</span
+                  ><span class="unit">NOID</span></span
+                >
+                <span class="cap">Example amount</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== PROBLEM ===================== -->
+        <section class="block wrap" id="problem" aria-labelledby="problem-title">
+          <div class="section-head reveal">
+            <p class="kicker">The problem</p>
+            <h2 id="problem-title" class="section-title">
+              Dead-man switches are all-or-nothing. Doing nothing is also
+              all-or-nothing.
+            </h2>
+            <p class="section-lede">
+              The two ways people try to plan an inheritance both fail the
+              people they love at the worst moment.
+            </p>
+          </div>
+          <div class="contrast">
+            <div class="contrast-card bad reveal">
+              <span class="contrast-tag">All at once</span>
+              <h3>The dead-man switch</h3>
+              <p>
+                Release everything at once, and a coma, a long trip or a lost
+                phone can hand over the whole balance while the owner is still
+                alive. One missed check-in, one false trigger — and it is gone.
+              </p>
+            </div>
+            <div class="contrast-card bad reveal">
+              <span class="contrast-tag">Nothing</span>
+              <h3>No plan at all</h3>
+              <p>
+                With no plan, a death or a lost key means the family gets
+                nothing. The inheritance simply cannot be reached — by anyone,
+                ever.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== HOW IT WORKS ===================== -->
+        <section class="block wrap" id="how" aria-labelledby="how-title">
+          <div class="section-head center reveal">
+            <p class="kicker">How it works</p>
+            <h2 id="how-title" class="section-title">
+              Three steps. Now → organized → transferred.
+            </h2>
+            <p class="section-lede">
+              You stay in control the whole time. The heir you designate never
+              needs a seed phrase, and one tap from you resets everything.
+            </p>
+          </div>
+          <div class="steps">
+            <article class="step reveal">
+              <span class="num" aria-hidden="true"></span>
+              <h3>Set the ladder</h3>
+              <p>
+                Choose a silence period and how your balance is split into
+                rungs. You designate the heir who will receive them. No seed
+                phrase is ever shared.
+              </p>
+            </article>
+            <article class="step reveal">
+              <span class="num" aria-hidden="true"></span>
+              <h3>Check in</h3>
+              <p>
+                A periodic “I’m alive” check-in keeps the release paused. One
+                tap from you resets the silence period. Travel, lose your phone,
+                take a break — a single tap holds it.
+              </p>
+            </article>
+            <article class="step reveal">
+              <span class="num" aria-hidden="true"></span>
+              <h3>Heir claims gradually</h3>
+              <p>
+                If the silence period passes without a check-in, rungs release
+                one at a time to the heir you chose — never the whole balance
+                in one moment.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <!-- ===================== WHY GRADUAL ===================== -->
+        <section class="block wrap" id="why" aria-labelledby="why-title">
+          <div class="rung-risk reveal">
+            <div class="section-head" style="margin-bottom: 0">
+              <p class="kicker">Why gradual wins</p>
+              <h2 id="why-title" class="section-title">
+                One rung at risk, not everything.
+              </h2>
+              <p class="section-lede">
+                Gradual release means that at any single moment, only one rung
+                is exposed — never your entire balance. A false trigger costs a
+                rung, not a life’s savings.
+              </p>
+            </div>
+            <div class="rung-bars" role="img"
+                 aria-label="Five rungs; only the lowest is releasing, the rest stay held">
+              <div class="bar" style="height: 22%"><span class="lbl">5</span></div>
+              <div class="bar" style="height: 40%"><span class="lbl">4</span></div>
+              <div class="bar" style="height: 58%"><span class="lbl">3</span></div>
+              <div class="bar" style="height: 76%"><span class="lbl">2</span></div>
+              <div class="bar active" style="height: 94%"><span class="lbl">1</span></div>
+            </div>
+            <p class="runk-bars-caption">
+              <strong>Only rung 1 is releasing.</strong> Rungs 2–5 stay held
+              until each one’s turn — release moves one rung at a time, never
+              the whole balance at once.
+            </p>
+          </div>
+        </section>
+
+        <!-- ===================== PROOF / TRUST ===================== -->
+        <section class="block wrap" id="proof" aria-labelledby="proof-title">
+          <div class="section-head center reveal">
+            <p class="kicker">Trust &amp; proof</p>
+            <h2 id="proof-title" class="section-title">
+              Claims matched to code, not marketing.
+            </h2>
+            <p class="section-lede">
+              Every claim here points at something that exists today. Nothing
+              is promised that is not already built and tested.
+            </p>
+          </div>
+          <div class="proof-grid">
+            <div class="proof reveal">
+              <div class="figure">890/890</div>
+              <div class="label">Automated tests passing</div>
+            </div>
+            <div class="proof reveal">
+              <div class="figure">CI green</div>
+              <div class="label">On <code>main</code></div>
+            </div>
+            <div class="proof reveal">
+              <div class="figure">No custody</div>
+              <div class="label">Your keys, your funds, always</div>
+            </div>
+            <div class="proof reveal">
+              <div class="figure">No seed sharing</div>
+              <div class="label">The heir never sees your phrase</div>
+            </div>
+          </div>
+          <p class="section-lede reveal" style="text-align: center; margin-top: 28px">
+            Proof that exists today: an 890/890 automated test suite with CI
+            green on <code>main</code>. No mainnet, audits, users, or payouts
+            are claimed — none are proven yet.
+          </p>
+        </section>
+
+        <!-- ===================== FAQ ===================== -->
+        <section class="block wrap" id="faq" aria-labelledby="faq-title">
+          <div class="section-head center reveal">
+            <p class="kicker">Questions</p>
+            <h2 id="faq-title" class="section-title">
+              The questions that decide whether to trust this.
+            </h2>
+          </div>
+          <div class="faq">
+            <details open>
+              <summary>
+                What if I am in a coma?
+                <svg class="chev" viewBox="0 0 24 24" fill="none"
+                     aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </summary>
+              <div class="answer">
+                <p>
+                  A coma is exactly the case gradual release protects against.
+                  If the silence period passes without a check-in, rungs begin
+                  releasing one at a time to your heir — never the whole
+                  balance in a single moment. If you recover, a single check-in
+                  stops further release and holds the rest of the ladder.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary>
+                What if I lose my phone?
+                <svg class="chev" viewBox="0 0 24 24" fill="none"
+                     aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </summary>
+              <div class="answer">
+                <p>
+                  Losing your phone does not hand over everything at once.
+                  Because release is gradual — one rung at a time — you have
+                  time to recover access and check in before more than the next
+                  rung is exposed. The heir still needs their own access to
+                  claim; nothing releases to them automatically as a lump sum.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary>
+                Who holds the funds?
+                <svg class="chev" viewBox="0 0 24 24" fill="none"
+                     aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </summary>
+              <div class="answer">
+                <p>
+                  No custody. Rung never holds your NOID, and there is no
+                  custodian. You keep control of your funds. No seed phrase is
+                  ever shared — not with the heir, not with anyone.
+                </p>
+              </div>
+            </details>
+            <details>
+              <summary>
+                What does it cost?
+                <svg class="chev" viewBox="0 0 24 24" fill="none"
+                     aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </summary>
+              <div class="answer">
+                <p>
+                  No subscription. There is no recurring fee to keep your plan
+                  active — no standing charge for the plan itself.
+                </p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <!-- ===================== FINAL CTA ===================== -->
+        <section class="block wrap" aria-labelledby="cta-title">
+          <div class="cta-band reveal">
+            <h2 id="cta-title">Read the code before you trust a word of this.</h2>
+            <p>
+              Rung is built in the open. Every claim on this page is backed by
+              code you can read, with 890/890 tests and CI green on
+              <code>main</code>.
+            </p>
+            <a class="btn btn-primary" href="https://github.com/getrung/app">
+              See the code on GitHub
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                   aria-hidden="true">
+                <path d="M7 17L17 7M17 7H8M17 7V16" stroke="currentColor"
+                      stroke-width="2" stroke-linecap="round"
+                      stroke-linejoin="round" />
+              </svg>
+            </a>
+          </div>
+        </section>
+      </main>
+
+      <!-- ===================== FOOTER ===================== -->
+      <footer class="site">
+        <div class="wrap">
+          <div class="foot-grid">
+            <div class="foot-brand">
+              <a class="brand" href="#top" aria-label="Rung home">
+                <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+                  <rect width="32" height="32" rx="7" fill="#0E3B2E" />
+                  <g fill="none" stroke="#C9A86A" stroke-width="2.4"
+                     stroke-linecap="round">
+                    <path d="M9 23V13" />
+                    <path d="M16 23V8" />
+                    <path d="M23 23V16" />
+                  </g>
+                </svg>
+                <span>Rung</span>
+              </a>
+              <p>
+                Digital inheritance for NOID — released one rung at a time, with
+                one tap to stop it. Built for Parano1d Finance &amp; Payments.
+              </p>
+            </div>
+            <div class="foot-links">
+              <div class="foot-col">
+                <h4>Project</h4>
+                <ul>
+                  <li><a href="https://github.com/getrung/app">GitHub</a></li>
+                  <li><a href="https://github.com/getrung/app#readme">README</a></li>
+                  <li><a href="#proof">Proof</a></li>
+                </ul>
+              </div>
+              <div class="foot-col">
+                <h4>Page</h4>
+                <ul>
+                  <li><a href="#problem">The problem</a></li>
+                  <li><a href="#how">How it works</a></li>
+                  <li><a href="#faq">FAQ</a></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="foot-bottom">
+            <span class="siera">
+              <span class="diamond" aria-hidden="true"></span>
+              Built by SIERA Labs
+            </span>
+            <span>© 2027 Rung · <a href="https://github.com/getrung/app">getrung/app</a></span>
+          </div>
+        </div>
+      </footer>
+
+      <!-- Vendored libs (offline-safe; no CDN). Three.js as an ES module for
+           the 3D hero ladder, GSAP + ScrollTrigger (classic scripts, global
+           `gsap`/`ScrollTrigger`) for scroll-driven reveal and bar growth.
+           Both classic scripts are `defer`: they download in parallel and
+           never block parsing, so a stalled download cannot hold the page
+           content hostage — the init script below runs after them (defer
+           order is preserved) and its own guards keep content visible if
+           either library is missing. -->
+      <script defer src="vendor/gsap.min.js"
+              integrity="sha384-g4NTh/Iv5PPU4xPyhEWqPcwtNXOvdaDI8LLnyYfyNZOjKJeYQyjzQ9X5275eBjpt"
+              crossorigin="anonymous"></script>
+      <script defer src="vendor/ScrollTrigger.min.js"
+              integrity="sha384-Z3REaz79l2IaAZqJsSABtTbhjgOUYyV3p90XNnAPCSHg3EMTz1fouunq9WZRtj3d"
+              crossorigin="anonymous"></script>
+
+      <!-- Scroll reveal + scroll-driven growth (GSAP/ScrollTrigger).
+           Replaces the old IntersectionObserver shim. Honours
+           prefers-reduced-motion: everything is shown statically. -->
+      <script>
+        (function () {
+          // The libraries above are `defer`: they finish executing before
+          // DOMContentLoaded fires. An inline script cannot defer, so init
+          // is deferred the standard way — by waiting for that event — and
+          // still never blocks or races the library downloads.
+          function initMotion() {
+            var reduce = window.matchMedia(
+              "(prefers-reduced-motion: reduce)",
+            ).matches;
+
+          // 1) Always make sure every .reveal is visible first. Under reduced
+          //    motion (or no GSAP/ScrollTrigger) this is the final state;
+          //    nothing animates. The typeof guards come first so a missing or
+          //    SRI-blocked script can never throw here — the page must stay
+          //    fully readable either way.
+          if (
+            reduce ||
+            typeof gsap === "undefined" ||
+            typeof ScrollTrigger === "undefined"
+          ) {
+            document.querySelectorAll(".reveal").forEach(function (el) {
+              el.classList.add("in");
+            });
+            return;
+          }
+          var reveals = gsap.utils.toArray(".reveal");
+
+          gsap.registerPlugin(ScrollTrigger);
+
+          // GSAP owns the tween, so neutralize the CSS .reveal transition to
+          // avoid a double-animation. (Reduced motion already returned above.)
+          // Only the transition is overridden — never the transform, which
+          // would fight GSAP's own y-tween with !important.
+          var noTransition = document.createElement("style");
+          noTransition.textContent = ".reveal{transition:none!important}";
+          document.head.appendChild(noTransition);
+
+          // 2) Section reveal: fade + rise, once. The CSS .reveal keeps
+          //    opacity:0 until GSAP fires, so no-WS users still see content
+          //    once the script runs. Children of staggered groups (contrast,
+          //    steps, proof-grid) are handled by the group tween below.
+          var grouped = ".contrast > .reveal, .steps > .reveal, .proof-grid > .reveal";
+          reveals
+            .filter(function (el) {
+              return !el.matches(grouped);
+            })
+            .forEach(function (el) {
+              gsap.fromTo(
+                el,
+                { autoAlpha: 0, y: 22 },
+                {
+                  autoAlpha: 1,
+                  y: 0,
+                  duration: 0.6,
+                  ease: "power2.out",
+                  scrollTrigger: {
+                    trigger: el,
+                    start: "top 85%",
+                    once: true,
+                  },
+                },
+              );
+            });
+
+          // 2b) Headline lines: split each section title into word spans and
+          //     stagger them up as the title enters. Reads as "headline lines"
+          //     arriving. Only direct-text titles (no nested markup) so the
+          //     hero title's .accent span is left untouched.
+          gsap.utils.toArray("h2.section-title").forEach(function (title) {
+            var text = title.textContent.trim();
+            if (!text) return;
+            title.textContent = "";
+            text.split(/\s+/).forEach(function (word, i, arr) {
+              var span = document.createElement("span");
+              span.className = "hl-word";
+              span.style.display = "inline-block";
+              span.textContent = word + (i < arr.length - 1 ? "\u00a0" : "");
+              title.appendChild(span);
+            });
+            gsap.fromTo(
+              title.querySelectorAll(".hl-word"),
+              { autoAlpha: 0, y: 14 },
+              {
+                autoAlpha: 1,
+                y: 0,
+                duration: 0.5,
+                ease: "power2.out",
+                stagger: 0.04,
+                scrollTrigger: {
+                  trigger: title,
+                  start: "top 88%",
+                  once: true,
+                },
+              },
+            );
+          });
+
+          // 3) Staggered reveal inside grouped sections so cards/rows arrive
+          //    one after another instead of all at once.
+          gsap.utils.toArray(".contrast, .steps, .proof-grid").forEach(function (group) {
+            var kids = gsap.utils.toArray(group.children).filter(function (c) {
+              return c.classList.contains("reveal");
+            });
+            if (!kids.length) return;
+            gsap.fromTo(
+              kids,
+              { autoAlpha: 0, y: 22 },
+              {
+                autoAlpha: 1,
+                y: 0,
+                duration: 0.5,
+                ease: "power2.out",
+                stagger: 0.08,
+                scrollTrigger: {
+                  trigger: group,
+                  start: "top 80%",
+                  once: true,
+                },
+                onStart: function () {
+                  kids.forEach(function (c) {
+                    c.classList.add("in");
+                  });
+                },
+              },
+            );
+          });
+
+          // 4) Rung bars grow on scroll: the "why gradual" bars rise from
+          //    flat to their labelled height as the section enters. We tween
+          //    height (not scaleY) so the bottom label text is never squished
+          //    and stays anchored to the bar's base. Bottom bar grows first.
+          var bars = gsap.utils.toArray(".rung-bars .bar");
+          var barHeights = bars.map(function (b) {
+            return b.style.height || getComputedStyle(b).height;
+          });
+          bars.forEach(function (b) {
+            gsap.set(b, { height: "0%" });
+          });
+          gsap.to(bars, {
+            height: function (i) {
+              return barHeights[i];
+            },
+            duration: 0.7,
+            ease: "power3.out",
+            stagger: { each: 0.08, from: "end" }, // bottom bar (last) first
+            scrollTrigger: {
+              trigger: ".rung-bars",
+              start: "top 80%",
+              once: true,
+            },
+          });
+
+          // 5) Hero ladder rungs light sequentially when the hero enters: the
+          //    SVG rungs fade up in order, bottom (releasing) first. This is
+          //    the static-SVG counterpart to the 3D scene's glowing rung.
+          var heroRungs = gsap.utils.toArray(".hero-visual .rungs rect");
+          if (heroRungs.length) {
+            heroRungs.forEach(function (r) {
+              gsap.set(r, { opacity: 0 });
+            });
+            var tl = gsap.timeline({
+              scrollTrigger: {
+                trigger: ".hero-visual",
+                start: "top 90%",
+                once: true,
+              },
+            });
+            tl.to(heroRungs, {
+              // DOM order is bottom-first (the bottom rect comes first in the
+              // SVG), so index i maps straight onto the glow ladder: bottom
+              // rung full, fading upward.
+              opacity: function (i) {
+                return [1, 0.55, 0.32, 0.18, 0.1][i] ?? 0.1;
+              },
+              duration: 0.5,
+              stagger: 0.12,
+              ease: "power2.out",
+            });
+          }
+          } // end initMotion
+
+          // Fire immediately if the deferred libraries already ran (script
+          // re-execution or a future refactor), otherwise after they do.
+          if (
+            typeof gsap !== "undefined" &&
+            typeof ScrollTrigger !== "undefined"
+          ) {
+            initMotion();
+          } else {
+            document.addEventListener("DOMContentLoaded", initMotion);
+          }
+        })();
+      </script>
+
+      <!-- 3D hero ladder (Three.js, ES module). Loads after GSAP so it never
+           blocks first paint; bails out cleanly under reduced motion or when
+           WebGL is unavailable, leaving the SVG poster visible. -->
+      <script type="module">
+        import { initHeroScene } from "./vendor/rung-scene.js";
+        // The scene self-gates on reduced motion / WebGL availability.
+        initHeroScene(document.getElementById("hero-canvas"));
+      </script>
+  </body>
+</html>

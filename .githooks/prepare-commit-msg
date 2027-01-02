@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# prepare-commit-msg hook: strip agent lines from commit messages.
+# Removes any trailing lines that look like agent attribution so no agent
+# names reach public history. The owner's signing + author config does the
+# real identity work; this just keeps the message clean.
+set -euo pipefail
+msg_file="$1"
+# Only scrub standard message files (skip merge/tag/squash-source states).
+case "${2:-}" in
+  merge|squash|commit) exit 0 ;;
+esac
+tmp="$(mktemp)"
+# Drop blank lines and any line that looks like an agent attribution footer,
+# then trim trailing blank lines. Leading markdown decoration ("> ", "- ",
+# "**") is allowed before the match so footers written in Markdown or inside
+# a blockquote are caught too. "Generated with <anything>" is always tool
+# attribution, whatever the tool name; Co-authored-by lines are dropped when
+# they name a known agent — matched on the name itself (not an email domain,
+# which would misfire on legitimate human domains) with a word boundary.
+grep -viE \
+  -e '^[[:space:]*_>-]*generated[[:space:]]+with[[:space:]]+' \
+  -e '^[[:space:]*_>-]*co-authored-by:.*[^a-z](claude|codex|gemini|glm|copilot|gpt|deepseek|mistral|qwen|llama|kimi|grok|assistant|agent|ai)[^a-z]' \
+  "$msg_file" > "$tmp" || true
+# Re-add a single trailing newline.
+printf '%s\n' "$(cat "$tmp")" > "$msg_file"
+rm -f "$tmp"
+exit 0
