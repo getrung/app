@@ -36,4 +36,5 @@ export {
 export {
   MldsaCheckinVerifier,
   type MldsaCheckinVerifierOptions,
+  type MldsaKeyGrant,
 } from "./registry.ts";

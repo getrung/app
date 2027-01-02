@@ -37,6 +37,7 @@ WORKDIR /app
 #   - packages/jobs    scheduler + durable job store
 #   - packages/ops     logging/audit/health helpers
 #   - packages/chain   read-only chain status adapter
+#   - packages/mldsa   ML-DSA check-in signature authorization
 # core and store are imported by the server itself; the rest are imported by
 # the integration wiring that lands with the server (copies are harmless
 # until then and keep one image layout for the merged state).
@@ -56,6 +57,8 @@ COPY --chown=node:node packages/ops/package.json packages/ops/package.json
 COPY --chown=node:node packages/ops/src/ packages/ops/src/
 COPY --chown=node:node packages/chain/package.json packages/chain/package.json
 COPY --chown=node:node packages/chain/src/ packages/chain/src/
+COPY --chown=node:node packages/mldsa/package.json packages/mldsa/package.json
+COPY --chown=node:node packages/mldsa/src/ packages/mldsa/src/
 
 # The store volume is the only writable path. Pre-creating it owned by the
 # runtime user means a fresh named volume (docker compose) inherits the

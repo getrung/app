@@ -44,10 +44,14 @@ Pure ML-DSA signing (FIPS 204 §5.4), no external pre-hashing.
   well-formed but invalid signatures (tampered payload, wrong key, forged or
   classical signature) return `false`.
 - `MldsaCheckinVerifier` — the default `CheckinSignatureVerifier` port
-  implementation for apps/api: `keyId -> publicKeyHex` registry, parsed
-  eagerly at construction (a malformed configured key stops startup instead
-  of turning every check-in into a denial), verifies and throws typed
-  failures otherwise.
+  implementation for apps/api: `keyId -> publicKeyHex` registry (or a scoped
+  grant object), parsed eagerly at construction (a malformed configured key
+  stops startup instead of turning every check-in into a denial), verifies
+  and throws typed failures otherwise. Grants can scope a key to specific
+  ladders (`ladders: ["lddr-a"]`, default all) and roles
+  (`actors: ["owner"]`, default both); authorization scope is checked
+  BEFORE crypto, so grant violations and unknown keys are indistinguishable
+  denials and never a signature-validity oracle.
 
 ## Fail-closed contract
 
@@ -63,7 +67,7 @@ rejection rather than silent ignoring.
 npm test          # node --test "test/*.test.ts"
 ```
 
-16 tests, all green: the four brief-mandated cases (valid signature passes,
+21 tests, all green: the four brief-mandated cases (valid signature passes,
 tampered payload rejected, wrong key rejected, classical/forged signature
-rejected) plus key round-trips, DER-shape checks and malformed-input
-rejection.
+rejected) plus key round-trips, DER-shape checks, malformed-input
+rejection, and grant-scoping behavior.

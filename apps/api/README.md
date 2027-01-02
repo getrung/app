@@ -35,9 +35,13 @@ Environment knobs exist for standalone smoke runs only:
   closed) before any rung state changes. Unset = the layer is disabled and
   check-ins behave as before — an explicit deployment decision, never a
   fallback. The registry holds PUBLIC keys only; the ML-DSA secret key
-  stays with the check-in client. Native ML-DSA requires Node >= 24.6.0
-  (packages/mldsa's engines floor). Note this authorizes the check-in/claim
-  layer only — it does not make the rung chain itself post-quantum.
+  stays with the check-in client. Env-registered keys are unscoped (every
+  ladder, both actor roles); per-ladder / per-actor grants are available via
+  the `checkinSignatures: { keys: { [keyId]: string | MldsaKeyGrant } }`
+  startServer option (packages/mldsa `MldsaKeyGrant`). Native ML-DSA
+  requires Node >= 24.6.0 (packages/mldsa's engines floor). Note this
+  authorizes the check-in/claim layer only — it does not make the rung
+  chain itself post-quantum.
 
 Real deployments should NOT rely on env: wire `startServer({ ... })` options
 directly (see "Ports" below).

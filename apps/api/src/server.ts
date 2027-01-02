@@ -32,7 +32,7 @@ import { summarizeCheckin, unknownCompletedIndexes, planCheckin } from "./checki
 import { filterDiscovery } from "./discovery.ts";
 import { isRungError } from "./core-errors.ts";
 import { StoreError, type Authenticator, type CheckinSignatureVerifier, type JobQueue, type LadderStore, type Notifier } from "./ports.ts";
-import { MldsaCheckinVerifier } from "../../../packages/mldsa/src/index.ts";
+import { MldsaCheckinVerifier, type MldsaKeyGrant } from "../../../packages/mldsa/src/index.ts";
 import { InMemoryLadderStore, PersistentLadderStore } from "./store.ts";
 import { InMemoryJobQueue, InMemoryNotifier, resolveLadderStoreFromEnv } from "./defaults.ts";
 import { API_KEY_HEADER, ApiKeyAuthenticator } from "./auth.ts";
@@ -467,7 +467,9 @@ export interface RequestHandlerOptions {
    * missing, malformed or invalid proofs are denied before any state
    * changes.
    */
-  checkinSignatures?: CheckinSignatureVerifier | { keys: Record<string, string> };
+  checkinSignatures?: CheckinSignatureVerifier | {
+    keys: Record<string, string | MldsaKeyGrant>;
+  };
 }
 
 /** Normalize the injected/constructed auth into an Authenticator. */
@@ -1012,11 +1014,15 @@ async function runEntrypoint(): Promise<void> {
   // actor/height being acted on. Format: comma-separated "keyId:publicKeyHex"
   // pairs of ML-DSA-65 PUBLIC keys — these are registry entries, NOT
   // secrets, so echoing the id in an error is safe; a malformed value stops
-  // startup (fail closed) exactly like a malformed RUNG_API_KEYS.
+  // startup (fail closed) exactly like a malformed RUNG_API_KEYS. Env keys
+  // are unscoped (every ladder, both actors); per-ladder/per-actor grants
+  // need the programmatic startServer option. Duplicates are checked with
+  // Object.hasOwn on a prototype-free map so ids like "constructor" or
+  // "__proto__" are accepted once and only once.
   let checkinSignatureKeys: Record<string, string> | undefined;
   const rawCheckinKeys = process.env.RUNG_CHECKIN_MLDSA_KEYS;
   if (rawCheckinKeys !== undefined && rawCheckinKeys.trim().length > 0) {
-    const keys: Record<string, string> = {};
+    const keys: Record<string, string> = Object.create(null);
     for (const segment of rawCheckinKeys.split(",")) {
       const pair = segment.trim();
       const idx = pair.indexOf(":");
@@ -1028,7 +1034,7 @@ async function runEntrypoint(): Promise<void> {
       if (keyId.length === 0 || publicKeyHex.length === 0) {
         die(`invalid RUNG_CHECKIN_MLDSA_KEYS: keyId and publicKeyHex must be non-empty`);
       }
-      if (keyId in keys) {
+      if (Object.hasOwn(keys, keyId)) {
         die(`invalid RUNG_CHECKIN_MLDSA_KEYS: duplicate key id "${keyId}"`);
       }
       // Parse eagerly so a bad key stops startup instead of denying every
