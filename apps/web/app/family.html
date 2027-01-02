@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keluarga — Rung</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-page="family">
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+
+    <div id="sim-slot"></div>
+
+    <div class="page-head">
+      <h1>Keluarga</h1>
+      <p class="lede">Halaman untuk keluarga penerima: lihat warisan yang sudah bisa
+      diterima sekarang dan yang masih menunggu waktunya.</p>
+    </div>
+
+    <div id="error-slot"></div>
+
+    <section class="card">
+      <h2>Pilih tangga</h2>
+      <div class="form-grid cols-2">
+        <div class="field">
+          <label for="pick-ladder">Tangga</label>
+          <select class="input" id="pick-ladder"></select>
+          <div class="hint" id="pick-hint">Memuat daftar tangga…</div>
+        </div>
+        <div class="field">
+          <label for="pick-height">Tinggi blok sekarang</label>
+          <input class="input" id="pick-height" type="number" min="0" step="1"
+                 inputmode="numeric" placeholder="mis. 5000">
+          <div class="hint">2880 blok &asymp; 1 hari</div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button type="button" class="btn btn-primary" id="go-btn">Lihat status</button>
+      </div>
+    </section>
+
+    <div id="status-slot"></div>
+
+  </main>
+</div>
+<nav class="bottom-nav" id="bottomnav" aria-label="Navigasi utama"></nav>
+<script src="app.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var pickLadder = document.getElementById("pick-ladder");
+  var pickHint = document.getElementById("pick-hint");
+  var pickHeight = document.getElementById("pick-height");
+  var goBtn = document.getElementById("go-btn");
+  var errorSlot = document.getElementById("error-slot");
+  var simSlot = document.getElementById("sim-slot");
+  var statusSlot = document.getElementById("status-slot");
+
+  var state = { ladders: [], sim: false, seq: 0 };
+
+  function setError(html) { errorSlot.innerHTML = html; }
+
+  // Plain-message variant: escapes the text before it touches innerHTML,
+  // so a ladder id or API message can never inject markup.
+  function setErrorMessage(msg) {
+    var slot = document.createElement("div");
+    slot.textContent = msg;
+    setError(slot.innerHTML);
+  }
+
+  function errorBanner(msg, retry) {
+    setError(
+      '<div class="banner banner-error" role="alert"><div class="row row-between">' +
+      "<p>" + Rung.esc(msg) + "</p>" +
+      '<button type="button" class="btn btn-sm btn-secondary" id="retry-btn">Coba lagi</button>' +
+      "</div></div>"
+    );
+    var btn = document.getElementById("retry-btn");
+    if (btn) btn.addEventListener("click", retry || loadStatus);
+  }
+
+  function readHeight() {
+    // Whole decimal digits only: parseInt would silently turn "5000.9"
+    // or "1e3" into a different height than the user typed.
+    var raw = String(pickHeight.value || "").trim();
+    if (!/^\d+$/.test(raw)) return null;
+    var n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+
+  // ------------------------------------------------------------------
+  // Loading + error states.
+  // ------------------------------------------------------------------
+  function showLoading() {
+    statusSlot.innerHTML =
+      '<section class="card"><div class="loading">' +
+      '<span class="spinner" aria-hidden="true"></span> Memeriksa status warisan…</div></section>';
+  }
+
+  function showNotFound(id) {
+    statusSlot.innerHTML =
+      '<section class="card"><div class="empty"><strong>Tangga tidak ditemukan</strong>' +
+      "<p>Tangga dengan kode <code>" + Rung.esc(id) + "</code> tidak ada atau sudah dihapus. " +
+      "Pilih tangga lain dari daftar di atas.</p></div></section>";
+  }
+
+  // ------------------------------------------------------------------
+  // Status view.
+  // ------------------------------------------------------------------
+  function statBlock(value, unit, label) {
+    return '<div class="stat"><div class="value"><span class="mono">' + value +
+      '</span><span class="unit">' + unit + "</span></div>" +
+      '<div class="label">' + label + "</div></div>";
+  }
+
+  function recoverRow(r, height) {
+    var overdue = Math.max(0, height - Number(r.expiryHeight));
+    return (
+      '<div class="rung">' +
+      '<span class="idx mono">' + Rung.esc(r.index) + "</span>" +
+      '<span class="grow small">Melewati batas waktu pada tinggi <strong class="mono">' +
+      Rung.esc(r.expiryHeight) + "</strong> (" + Rung.blocksLabel(overdue) + " lalu)</span>" +
+      '<span class="amt mono">' + Rung.esc(Rung.amountLong(r.amountMicroNoid)) + "</span>" +
+      '<span class="pill pill-warn">Bisa diterima</span>' +
+      "</div>"
+    );
+  }
+
+  function infoKv(d) {
+    return (
+      '<dl class="kv">' +
+      "<dt>Pemilik</dt><dd>" + Rung.esc(d.owner) + "</dd>" +
+      "<dt>Penerima keluarga</dt><dd>" + Rung.esc(d.heir) + "</dd>" +
+      "<dt>Kode tangga</dt><dd class=\"mono\">" + Rung.esc(d.id) + "</dd>" +
+      "<dt>Dilihat pada tinggi</dt><dd class=\"mono\">" + Rung.esc(d.height) + "</dd>" +
+      "</dl>"
+    );
+  }
+
+  function render(d) {
+    var h = d.height;
+    var rec = d.recoverable || [];
+    var recCount = Number(d.recoverableCount) || 0;
+    var recMicro = Number(d.recoverableAmountMicroNoid) || 0;
+    var waiting = Number(d.notYetRecoverableCount) || 0;
+    var closedOwner = Number(d.closedByOwnerCount) || 0;
+    var closedHeir = Number(d.closedByHeirCount) || 0;
+    var out = "";
+
+    if (recCount > 0) {
+      out += '<div class="banner banner-info" role="status"><p><strong>Ada ' +
+        Rung.esc(recCount) + " warisan yang bisa diterima sekarang — total " +
+        Rung.esc(Rung.amount(recMicro)) + '.</strong></p></div>' +
+        '<section class="card"><h2>Anak tangga yang bisa diterima</h2>' +
+        rec.map(function (r) { return recoverRow(r, h); }).join("") + "</section>";
+    } else if (waiting > 0) {
+      out += '<div class="banner banner-info" role="status"><p><strong>Belum ada yang jatuh tempo.</strong> ' +
+        "Semua tabungan masih aman menunggu waktunya.</p></div>";
+    } else {
+      out += '<section class="card"><div class="empty"><strong>Semua anak tangga sudah selesai</strong>' +
+        "<p>Tidak ada lagi warisan yang bisa diterima dari tangga ini.</p>" +
+        '<dl class="kv" style="max-width:340px;margin:14px auto 0;text-align:left">' +
+        "<dt>Diambil pemilik</dt><dd class=\"mono\">" + Rung.esc(closedOwner) + " anak tangga</dd>" +
+        "<dt>Diambil keluarga</dt><dd class=\"mono\">" + Rung.esc(closedHeir) + " anak tangga</dd>" +
+        "</dl></div></section>";
+    }
+
+    out += '<div class="grid-3">' +
+      statBlock(Rung.esc(recCount), "anak tangga", "Bisa diterima — " + Rung.esc(Rung.amount(recMicro))) +
+      statBlock(Rung.esc(waiting), "anak tangga", "Masih menunggu waktunya") +
+      statBlock(Rung.esc(closedOwner + closedHeir), "anak tangga",
+        "Sudah selesai — pemilik " + Rung.esc(closedOwner) + ", keluarga " + Rung.esc(closedHeir)) +
+      "</div>";
+
+    out += '<section class="card" style="margin-top:18px"><h2>Tentang tangga ini</h2>' +
+      infoKv(d) + '<hr class="divider">' +
+      '<div class="row"><a class="btn btn-secondary" href="checkin.html?id=' +
+      encodeURIComponent(d.id) + '">Buka Check-in</a>' +
+      '<span class="muted small">Pencatatan penerimaan dilakukan di layar Check-in.</span></div></section>';
+
+    statusSlot.innerHTML = out;
+  }
+
+  // Optional refinement for the "waiting" case: read the funded rung
+  // expiries so the family knows when the next one arrives.
+  function addNearestHint(d, seq) {
+    if (!(d.recoverableCount === 0 && d.notYetRecoverableCount > 0)) return Promise.resolve();
+    return Rung.get("/ladders/" + encodeURIComponent(d.id) + "?height=" + encodeURIComponent(d.height))
+      .then(function (detail) {
+        // A newer status request took over while this detail fetch ran:
+        // its answer belongs to a dead view, never touch the current one.
+        if (seq !== state.seq) return;
+        var h = Number(d.height);
+        var next = Infinity;
+        (detail.rungs || []).forEach(function (r) {
+          if (r && r.status === "funded") {
+            var e = Number(r.expiryHeight);
+            if (e > h && e < next) next = e;
+          }
+        });
+        if (!isFinite(next)) return;
+        var banner = statusSlot.querySelector(".banner-info p");
+        if (banner) {
+          var add = document.createElement("span");
+          add.className = "small";
+          add.style.display = "block";
+          add.style.marginTop = "4px";
+          add.textContent = "Anak tangga berikutnya siap dalam " + Rung.blocksLabel(next - h) + ".";
+          banner.appendChild(add);
+        }
+      })
+      .catch(function () { /* the main view is already shown */ });
+  }
+
+  // ------------------------------------------------------------------
+  // Data loading. Real API first; simulator only when the API truly
+  // cannot be reached — never mixed with real data.
+  // ------------------------------------------------------------------
+  function loadStatus() {
+    var id = pickLadder.value;
+    var h = readHeight();
+    setError("");
+    state.seq += 1; // only the newest status response may render
+    var seq = state.seq;
+    if (!id) {
+      statusSlot.innerHTML = "";
+      pickHint.textContent = "Belum ada tangga yang bisa dipilih.";
+      return;
+    }
+    if (h === null) {
+      statusSlot.innerHTML =
+        '<section class="card"><div class="empty"><strong>Tinggi blok belum diisi</strong>' +
+        "<p>Masukkan tinggi blok sekarang untuk melihat status warisan.</p></div></section>";
+      pickHeight.focus();
+      return;
+    }
+    showLoading();
+    if (state.sim) {
+      renderSim(id, h);
+      return;
+    }
+    Rung.get("/ladders/" + encodeURIComponent(id) + "/heir?height=" + encodeURIComponent(h))
+      .then(function (d) {
+        if (seq !== state.seq) return; // the selection changed meanwhile
+        // The heir endpoint carries no id; without this the info block,
+        // the Check-in link and the expiry hint would all read "undefined".
+        d.id = id;
+        simSlot.innerHTML = "";
+        render(d);
+        return addNearestHint(d, seq);
+      })
+      .catch(function (e) {
+        if (seq !== state.seq) return;
+        if (e && (e.code === "NETWORK" || e.code === "TIMEOUT")) {
+          enterSim();
+          // enterSim() refills the dropdown with example ladders; render
+          // what is selected NOW, not the real ladder that just failed.
+          renderSim(pickLadder.value, h);
+          return;
+        }
+        statusSlot.innerHTML = "";
+        if (e && (e.status === 404 || e.code === "NOT_FOUND")) {
+          // Retry re-runs the full status flow for the current selection:
+          // if a ladder appears later (or the user picks another), it works.
+          errorBanner("Tangga tidak ditemukan. Pilih tangga lain dari daftar di atas.", loadStatus);
+          showNotFound(id);
+          return;
+        }
+        errorBanner(Rung.errText(e));
+        statusSlot.innerHTML =
+          '<section class="card"><div class="empty"><strong>Status tidak bisa dimuat</strong>' +
+          "<p>Periksa koneksi ke API Rung, lalu coba lagi.</p></div></section>";
+      });
+  }
+
+  function enterSim() {
+    state.sim = true;
+    simSlot.innerHTML = Rung.simBanner();
+    fillLadderSelect(Rung.SIM.ladders.map(function (l) {
+      return { id: l.id, owner: l.owner, rungCount: l.rungCount };
+    }), "Contoh data simulator");
+  }
+
+  function renderSim(id, h) {
+    var ladder = null;
+    Rung.SIM.ladders.forEach(function (l) { if (l.id === id) ladder = l; });
+    if (!ladder) {
+      setErrorMessage("Tangga tidak ditemukan. Pilih tangga lain dari daftar di atas.");
+      showNotFound(id);
+      return;
+    }
+    setError("");
+    var rec = [], waiting = 0, cOwner = 0, cHeir = 0, recMicro = 0;
+    (ladder.rungs || []).forEach(function (r) {
+      if (!r) return;
+      if (r.status === "closed-by-owner") { cOwner += 1; return; }
+      if (r.status === "closed-by-heir") { cHeir += 1; return; }
+      if (h >= Number(r.expiryHeight)) { rec.push(r); recMicro += Number(r.amountMicroNoid) || 0; }
+      else { waiting += 1; }
+    });
+    render({
+      id: ladder.id, owner: ladder.owner, heir: ladder.heir, height: h,
+      recoverable: rec, recoverableCount: rec.length, recoverableAmountMicroNoid: recMicro,
+      notYetRecoverableCount: waiting,
+      closedByOwnerCount: cOwner, closedByHeirCount: cHeir,
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Ladder dropdown.
+  // ------------------------------------------------------------------
+  function fillLadderSelect(ladders, hint) {
+    state.ladders = ladders;
+    pickLadder.innerHTML = ladders.map(function (l) {
+      return '<option value="' + Rung.esc(l.id) + '">' + Rung.esc(l.id) +
+        " — dari " + Rung.esc(l.owner) +
+        (l.rungCount != null ? " · " + Rung.esc(l.rungCount) + " anak tangga" : "") +
+        "</option>";
+    }).join("");
+    pickHint.textContent = hint;
+    var wanted = new URLSearchParams(window.location.search).get("id");
+    if (wanted) {
+      for (var i = 0; i < pickLadder.options.length; i += 1) {
+        if (pickLadder.options[i].value === wanted) { pickLadder.selectedIndex = i; break; }
+      }
+    }
+  }
+
+  function loadLadders() {
+    return Rung.get("/ladders").then(function (res) {
+      var ladders = (res && res.ladders) || [];
+      if (!ladders.length) {
+        pickLadder.innerHTML = '<option value="">—</option>';
+        pickHint.textContent = "Belum ada tangga terdaftar.";
+        return false;
+      }
+      fillLadderSelect(ladders, ladders.length + " tangga tersedia");
+      return true;
+    });
+  }
+
+  goBtn.addEventListener("click", loadStatus);
+  pickLadder.addEventListener("change", loadStatus);
+  pickHeight.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter") loadStatus();
+  });
+
+  Rung.ready().then(function (ok) {
+    var he = ok === false ? Rung.healthError() : null;
+    if (!ok && (he === "NETWORK" || he === "TIMEOUT")) {
+      enterSim(); loadStatus(); return;
+    }
+    loadLadders().then(function (any) {
+      if (any) loadStatus();
+    }).catch(function (e) {
+      if (e && (e.code === "NETWORK" || e.code === "TIMEOUT")) { enterSim(); loadStatus(); return; }
+      pickHint.textContent = "Daftar tangga tidak bisa dimuat.";
+      // Retry = the complete flow: clear the banner, reload the list, then
+      // render the selected ladder's status when one is available.
+      errorBanner(Rung.errText(e), function retryLoad() {
+        setError("");
+        loadLadders().then(function (any) {
+          if (any) loadStatus();
+        }).catch(function (e2) {
+          pickHint.textContent = "Daftar tangga tidak bisa dimuat.";
+          errorBanner(Rung.errText(e2), retryLoad);
+        });
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

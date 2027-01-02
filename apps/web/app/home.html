@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beranda — Rung</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-page="home">
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+
+    <div id="sim-slot"></div>
+
+    <div class="page-head">
+      <h1>Beranda</h1>
+      <p class="lede">Tangga warisan digital: pemilik menabung per anak tangga,
+      dan keluarga bisa menerima tabungan yang tidak sempat diambil.</p>
+    </div>
+
+    <div id="error-slot"></div>
+
+    <div class="grid-3" id="stats" hidden>
+      <div class="stat">
+        <div class="value"><span id="stat-ladders">0</span><span class="unit">tangga</span></div>
+        <div class="label">Jumlah tangga</div>
+      </div>
+      <div class="stat">
+        <div class="value"><span id="stat-active">0</span><span class="unit">anak tangga</span></div>
+        <div class="label">Anak tangga aktif</div>
+      </div>
+      <div class="stat">
+        <div class="value"><span id="stat-total">0</span><span class="unit">NOID</span></div>
+        <div class="label">Total tabungan (belum diambil)</div>
+      </div>
+      <p class="small muted" id="stat-note" hidden style="margin:-6px 0 0">
+        Sebagian data gagal dimuat — angka di atas belum lengkap.
+        <button type="button" class="btn btn-sm btn-secondary" id="stat-retry">Muat ulang</button>
+      </p>
+    </div>
+
+    <section class="card" id="list-card" style="margin-top:18px">
+      <div class="card-head">
+        <h2>Tangga Anda</h2>
+        <p class="muted small" id="list-sub"></p>
+      </div>
+      <div id="list-body">
+        <div class="loading"><span class="spinner" aria-hidden="true"></span> Memuat tangga…</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Lanjut ke mana?</h2>
+      <p class="muted small mb-0">Dua layar lain yang sering dipakai bersama beranda ini.</p>
+      <hr class="divider">
+      <div class="row">
+        <a class="btn btn-secondary" href="checkin.html">Check-in tabungan</a>
+        <a class="btn btn-secondary" href="family.html">Untuk keluarga</a>
+      </div>
+    </section>
+
+  </main>
+</div>
+<nav class="bottom-nav" id="bottomnav" aria-label="Navigasi utama"></nav>
+<script src="app.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var listBody = document.getElementById("list-body");
+  var listSub = document.getElementById("list-sub");
+  var errorSlot = document.getElementById("error-slot");
+  var simSlot = document.getElementById("sim-slot");
+  var stats = document.getElementById("stats");
+
+  function setError(html) {
+    errorSlot.innerHTML = html;
+  }
+
+  function errorBanner(msg) {
+    setError(
+      '<div class="banner banner-error" role="alert"><div class="row row-between">' +
+      "<p>" + Rung.esc(msg) + "</p>" +
+      '<button type="button" class="btn btn-sm btn-secondary" id="retry-btn">Coba lagi</button>' +
+      "</div></div>"
+    );
+    var btn = document.getElementById("retry-btn");
+    if (btn) btn.addEventListener("click", load);
+  }
+
+  function showStats(active, totalMicro, incomplete) {
+    document.getElementById("stat-ladders").textContent =
+      new Intl.NumberFormat("id-ID").format(state.count);
+    document.getElementById("stat-active").textContent =
+      new Intl.NumberFormat("id-ID").format(active);
+    document.getElementById("stat-total").textContent = Rung.noid(totalMicro);
+    // A failed per-ladder detail fetch must not silently shrink the totals:
+    // mark them as partial and point the user at the retry button.
+    var note = document.getElementById("stat-note");
+    if (note) note.hidden = !incomplete;
+    stats.hidden = false;
+  }
+
+  // ------------------------------------------------------------------
+  // Rows: one ladder per row. `d` is the detail response (may be null
+  // when the detail fetch failed for one ladder only).
+  // ------------------------------------------------------------------
+  function ladderRow(l, d) {
+    var active = "—";
+    if (d && d.rungs) {
+      var n = 0;
+      d.rungs.forEach(function (r) { if (r && r.status === "funded") n += 1; });
+      active = n + " dari " + d.rungs.length + " aktif";
+    } else if (l.rungCount != null) {
+      active = Rung.esc(l.rungCount) + " anak tangga";
+    }
+    var total = d && d.params ? Rung.amount(d.params.totalAmountMicroNoid) : "—";
+    return (
+      "<tr>" +
+      "<td><strong>" + Rung.esc(l.owner) + "</strong></td>" +
+      "<td>" + Rung.esc(l.heir) + "</td>" +
+      "<td class='mono'>" + active + "</td>" +
+      "<td class='mono'>" + total + "</td>" +
+      "<td class='mono'>" + Rung.esc(Rung.dateMs(l.createdAtMs)) + "</td>" +
+      "<td><a href='ladder.html?id=" + encodeURIComponent(l.id) + "'>Lihat detail " +
+      Rung.svg() + "</a></td>" +
+      "</tr>"
+    );
+  }
+
+  function renderList(ladders, details) {
+    if (!ladders.length) {
+      listSub.textContent = "";
+      listBody.innerHTML =
+        '<div class="empty"><strong>Belum ada tangga</strong>' +
+        "<p>Buat tangga pertama untuk mulai menabung per anak tangga.</p>" +
+        '<p><a class="btn btn-primary" href="ladder.html">Buat tangga pertama</a></p></div>';
+      return;
+    }
+    listSub.textContent = ladders.length + " tangga terdaftar";
+    var rows = ladders.map(function (l, i) { return ladderRow(l, details[i]); }).join("");
+    listBody.innerHTML =
+      '<div class="table-wrap"><table>' +
+      "<thead><tr>" +
+      "<th>Pemilik</th><th>Keluarga</th><th>Anak tangga</th>" +
+      "<th>Tabungan</th><th>Dibuat</th><th></th>" +
+      "</tr></thead><tbody>" + rows + "</tbody></table></div>";
+  }
+
+  // ------------------------------------------------------------------
+  // Data loading. Real API first; simulator only when the API truly
+  // cannot be reached — never mixed with real data.
+  // ------------------------------------------------------------------
+  function loadSim() {
+    simSlot.innerHTML = Rung.simBanner();
+    errorSlot.innerHTML = "";
+    var ladders = Rung.SIM.ladders;
+    state.count = ladders.length;
+    var active = 0;
+    var totalMicro = 0;
+    ladders.forEach(function (l) {
+      (l.rungs || []).forEach(function (r) {
+        if (r && r.status === "funded") {
+          active += 1;
+          totalMicro += Number(r.amountMicroNoid) || 0;
+        }
+      });
+    });
+    showStats(active, totalMicro);
+    renderList(ladders, ladders);
+  }
+
+  function sumDetail(d, fn) {
+    var n = 0;
+    if (d && d.rungs) d.rungs.forEach(function (r) { n += fn(r) || 0; });
+    return n;
+  }
+
+  var loadSeq = 0; // rising; only the newest load may render
+
+  function load() {
+    loadSeq += 1;
+    var seq = loadSeq;
+    listBody.innerHTML =
+      '<div class="loading"><span class="spinner" aria-hidden="true"></span> Memuat tangga…</div>';
+    setError("");
+    Rung.get("/ladders").then(function (res) {
+      var ladders = (res && res.ladders) || [];
+      state.count = res && res.count != null ? res.count : ladders.length;
+      return Promise.all(ladders.map(function (l) {
+        return Rung.get("/ladders/" + encodeURIComponent(l.id) + "?height=0")
+          .catch(function () { return null; });
+      })).then(function (details) {
+        if (seq !== loadSeq) return; // a newer Coba lagi took over
+        var active = 0;
+        var totalMicro = 0;
+        var failed = 0;
+        details.forEach(function (d) {
+          if (!d) { failed += 1; return; }
+          active += sumDetail(d, function (r) { return r.status === "funded" ? 1 : 0; });
+          // Savings = rungs still held (funded). A closed rung's money has
+          // already been collected or received — counting it again would
+          // inflate the total, and double-count a replacement ladder too.
+          totalMicro += sumDetail(d, function (r) {
+            return r.status === "funded" ? Number(r.amountMicroNoid) : 0;
+          });
+        });
+        simSlot.innerHTML = "";
+        // Totals stay visible but are flagged when any detail fetch failed,
+        // so a partial result is never presented as the complete sum. The
+        // ladder count follows the LIST (same snapshot), not res.count: a
+        // ladder created/deleted between the two calls must not inflate it.
+        state.count = ladders.length;
+        showStats(active, totalMicro, failed > 0);
+        renderList(ladders, details);
+      });
+    }).catch(function (e) {
+      if (seq !== loadSeq) return;
+      if (e && (e.code === "NETWORK" || e.code === "TIMEOUT")) { loadSim(); return; }
+      errorBanner(Rung.errText(e));
+      listBody.innerHTML =
+        '<div class="empty"><strong>Tidak bisa memuat tangga</strong>' +
+        "<p>Periksa koneksi ke API Rung, lalu coba lagi.</p></div>";
+      stats.hidden = true;
+    });
+  }
+
+  var state = { count: 0 };
+
+  var statRetry = document.getElementById("stat-retry");
+  if (statRetry) statRetry.addEventListener("click", load);
+
+  Rung.ready().then(function (ok) {
+    // Simulator only when the API is truly unreachable; a reachable-but-
+    // refusing API (bad key, server error) gets the real error banner.
+    var he = ok === false ? Rung.healthError() : null;
+    if (he === "NETWORK" || he === "TIMEOUT") { loadSim(); return; }
+    load();
+  });
+})();
+</script>
+</body>
+</html>
