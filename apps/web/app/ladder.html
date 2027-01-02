@@ -478,12 +478,27 @@
               p.rungCount === body.rungCount &&
               p.totalAmountMicroNoid === body.totalAmountMicroNoid;
           };
+          // A failed candidate check is UNRESOLVED, not "no match": a detail
+          // timeout must not enable another POST. Track unresolved separately.
+          var unresolved = false;
           Promise.all(candidates.map(function (l) {
-            return Rung.get("/ladders/" + encodeURIComponent(l.id)).catch(function () { return null; });
+            return Rung.get("/ladders/" + encodeURIComponent(l.id)).then(
+              function (d) { return d; },
+              function () { unresolved = true; return null; }
+            );
           })).then(function (details) {
             var match = null;
             for (var i = 0; i < details.length; i++) {
               if (details[i] && sameShape(details[i].params)) { match = candidates[i]; break; }
+            }
+            if (unresolved) {
+              // Don't touch lastPlan/lastPlanBody: stay blocked, offer only a
+              // read-only verification retry (re-run this reconciliation).
+              el.btnCreate.disabled = true;
+              errorBanner(
+                "Hasil pembuatan tidak pasti — gagal memverifikasi apakah tangga sudah tersimpan. " +
+                "Periksa daftar tangga, lalu tekan Coba lagi untuk memeriksa ulang.", null, retry);
+              return;
             }
             if (match) {
               state.lastPlan = null;

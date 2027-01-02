@@ -32,7 +32,7 @@
       </div>
       <div class="stat">
         <div class="value"><span id="stat-total">0</span><span class="unit">NOID</span></div>
-        <div class="label">Total tabungan</div>
+        <div class="label">Total tabungan (belum diambil)</div>
       </div>
       <p class="small muted" id="stat-note" hidden style="margin:-6px 0 0">
         Sebagian data gagal dimuat — angka di atas belum lengkap.
@@ -161,8 +161,10 @@
     var totalMicro = 0;
     ladders.forEach(function (l) {
       (l.rungs || []).forEach(function (r) {
-        totalMicro += Number(r.amountMicroNoid) || 0;
-        if (r.status === "funded") active += 1;
+        if (r && r.status === "funded") {
+          active += 1;
+          totalMicro += Number(r.amountMicroNoid) || 0;
+        }
       });
     });
     showStats(active, totalMicro);
@@ -197,7 +199,12 @@
         details.forEach(function (d) {
           if (!d) { failed += 1; return; }
           active += sumDetail(d, function (r) { return r.status === "funded" ? 1 : 0; });
-          totalMicro += sumDetail(d, function (r) { return Number(r.amountMicroNoid); });
+          // Savings = rungs still held (funded). A closed rung's money has
+          // already been collected or received — counting it again would
+          // inflate the total, and double-count a replacement ladder too.
+          totalMicro += sumDetail(d, function (r) {
+            return r.status === "funded" ? Number(r.amountMicroNoid) : 0;
+          });
         });
         simSlot.innerHTML = "";
         // Totals stay visible but are flagged when any detail fetch failed,

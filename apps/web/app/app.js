@@ -282,7 +282,13 @@
         throw t;
       }
       if (e instanceof TypeError) {
-        var n = new Error("Tidak bisa menghubungi API di " + apiBase());
+        // The browser reports CORS blocks exactly like an unreachable
+        // server (a TypeError with no status), so the hint covers both.
+        var n = new Error(
+          "Tidak bisa menghubungi API di " + apiBase() +
+          " — pastikan API Rung berjalan, dan izinkan asal halaman ini lewat " +
+          "RUNG_CORS_ORIGINS pada API."
+        );
         n.code = "NETWORK";
         throw n;
       }
