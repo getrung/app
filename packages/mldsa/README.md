@@ -30,7 +30,8 @@ Every field the server acts on is inside the signed bytes, so nothing can
 be swapped post-signature: a signature for rung 2 cannot be replayed for
 rung 3, a signature at one height cannot be replayed claiming another, and
 an owner signature cannot be reused by the heir (the actor is bound too).
-Pure ML-DSA signing (FIPS 204 §5.4), no external pre-hashing.
+Pure ML-DSA signing (FIPS 204 §5.2, Pure ML-DSA.Sign), no external
+pre-hashing.
 
 ## Interface summary
 

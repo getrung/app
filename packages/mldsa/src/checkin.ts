@@ -16,7 +16,7 @@
  * owner signature cannot be reused by the heir (the actor is bound too).
  *
  * Signatures are pure ML-DSA (no external pre-hashing), matching FIPS 204
- * §5.4 "Pure ML-DSA.Sign". Verification is constant-work where the library
+ * §5.2 "Pure ML-DSA.Sign". Verification is constant-work where the library
  * allows it; a failed verify returns/throws a typed failure without any
  * timing-dependent branching on the payload bytes.
  */

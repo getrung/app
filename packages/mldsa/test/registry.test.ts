@@ -79,14 +79,13 @@ test("ladder-scoped grant: key works only for its ladders", () => {
   assert.doesNotThrow(() =>
     v.verify({ ...OWNER, keyId: "scoped", signatureBase64: sig }),
   );
+  // The denied request carries a CRYPTOGRAPHICALLY VALID signature over
+  // the lddr-b payload (same key), so the denial proves ladder-scope
+  // enforcement, not a signature failure.
+  const otherLadder = { ...OWNER, ladderId: "lddr-b" };
+  const sigB = signCheckin(otherLadder, kp.secretKeyHex);
   assert.throws(
-    () =>
-      v.verify({
-        ...OWNER,
-        ladderId: "lddr-b",
-        keyId: "scoped",
-        signatureBase64: sig,
-      }),
+    () => v.verify({ ...otherLadder, keyId: "scoped", signatureBase64: sigB }),
     MldsaError,
   );
 });
