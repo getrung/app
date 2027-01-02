@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import {
   MLDSA_PARAMETER_SET,
   MLDSA_PUBLIC_KEY_BYTES,
-  MLDSA_SECRET_KEY_BYTES,
   MLDSA_SIGNATURE_BYTES,
   generateMldsaKeyPair,
   exportPublicKeyHex,
@@ -21,18 +20,15 @@ import crypto from "node:crypto";
 test("generateMldsaKeyPair produces an ML-DSA-65 pair with FIPS 204 sizes", () => {
   const kp = generateMldsaKeyPair();
   // DER encodings wrap the raw FIPS 204 key material; the exact wrapper
-  // size varies across OpenSSL builds, so assert the raw-key floor: the
-  // encoded key can never be SMALLER than the raw FIPS 204 size.
+  // size varies across OpenSSL builds, and some export the secret key as a
+  // compact seed-based PKCS#8, so only the PUBLIC key has a meaningful raw
+  // floor (SPKI always carries the full 1952-byte key).
   assert.ok(
     kp.publicKeyHex.length / 2 >= MLDSA_PUBLIC_KEY_BYTES,
     `public key DER (${kp.publicKeyHex.length / 2}) below raw FIPS 204 size`,
   );
-  assert.ok(
-    kp.secretKeyHex.length / 2 >= MLDSA_SECRET_KEY_BYTES,
-    `secret key DER (${kp.secretKeyHex.length / 2}) below raw FIPS 204 size`,
-  );
-  // The type check is the real gate: parse both halves and confirm they
-  // are genuine ML-DSA keys, not merely byte-count-plausible blobs.
+  // The type check is the real gate for both halves: parse and confirm
+  // they are genuine ML-DSA keys, not merely byte-count-plausible blobs.
   const pub = importPublicKey(kp.publicKeyHex);
   assert.equal(pub.asymmetricKeyType, MLDSA_PARAMETER_SET);
   const secret = importSecretKey(kp.secretKeyHex);
