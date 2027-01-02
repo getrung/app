@@ -24,6 +24,24 @@ Environment knobs exist for standalone smoke runs only:
   (localhost dev).
 - `RUNG_CORS_ORIGINS` — comma-separated exact origins allowed cross-origin.
   Unset = no cross-origin use (all preflights rejected).
+- `RUNG_CHECKIN_MLDSA_KEYS` — comma-separated `keyId:publicKeyHex` pairs of
+  ML-DSA-65 (NIST FIPS 204) PUBLIC keys (hex SPKI DER). When set, every
+  recorded check-in (`POST /ladders/{id}/checkins`) must carry an
+  `mldsa: { keyId, signatureBase64 }` proof: an ML-DSA signature over the
+  exact canonical payload
+  `rung-checkin/v1 mldsa65 ladder:<id> rung:<index> actor:<actor> height:<height>`
+  (UTF-8 bytes; pure ML-DSA, no pre-hashing).
+  Missing, unregistered, malformed or invalid proofs are denied (fail
+  closed) before any rung state changes. Unset = the layer is disabled and
+  check-ins behave as before — an explicit deployment decision, never a
+  fallback. The registry holds PUBLIC keys only; the ML-DSA secret key
+  stays with the check-in client. Env-registered keys are unscoped (every
+  ladder, both actor roles); per-ladder / per-actor grants are available via
+  the `checkinSignatures: { keys: { [keyId]: string | MldsaKeyGrant } }`
+  startServer option (packages/mldsa `MldsaKeyGrant`). Native ML-DSA
+  requires Node >= 24.6.0 (packages/mldsa's engines floor). Note this
+  authorizes the check-in/claim layer only — it does not make the rung
+  chain itself post-quantum.
 
 Real deployments should NOT rely on env: wire `startServer({ ... })` options
 directly (see "Ports" below).
@@ -49,7 +67,7 @@ npm test                 # node --test (real HTTP on an ephemeral port)
 | GET    | `/ladders`                  | list stored ladders |
 | GET    | `/ladders/{id}`             | ladder detail; optional `?height=N` adds a status roll-up |
 | POST   | `/ladders/{id}/checkin-plan`| stored check-in plan; store-closed rungs are auto-resumed |
-| POST   | `/ladders/{id}/checkins`    | record one close (`{index, actor, height}`) |
+| POST   | `/ladders/{id}/checkins`    | record one close (`{index, actor, height}`, plus `mldsa` proof when signature authorization is configured) |
 | GET    | `/ladders/{id}/heir?height=N`| heir recoverable status at a height (height required) |
 
 ### `GET /health`

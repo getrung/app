@@ -143,3 +143,35 @@ export interface JobQueue {
   /** Pending jobs (for readiness introspection / tests). */
   pending(): Promise<readonly ScheduledJob[]>;
 }
+
+/**
+ * Proof that a check-in authorization signature is valid, verified over the
+ * exact check-in fields the server is about to act on.
+ *
+ * Port: check-in signature verification. Implementations MUST fail closed:
+ * any thrown error denies the check-in, and a missing/absent signature when
+ * the port is configured must be a denial too (apps/api's handler treats an
+ * absent `mldsa` body field as a denial whenever this port is configured).
+ *
+ * Unconfigured (undefined in LadderDeps) means the layer is disabled and the
+ * check-in flow behaves exactly as before — a deployment decision, never a
+ * runtime fallback.
+ */
+export interface CheckinSignatureVerifier {
+  /**
+   * Verify the signature for one check-in. Throws (or rejects) on any
+   * failure (missing key id, unregistered key, invalid signature); resolves
+   * normally on success. `actor`/`index`/`height`/`ladderId` are the
+   * already-validated body fields, so the verified payload is exactly the
+   * acted-on state. Asynchronous implementations are supported: the caller
+   * awaits this call, so a rejected promise denies the check-in.
+   */
+  verify(input: {
+    ladderId: string;
+    index: number;
+    actor: "owner" | "heir";
+    height: number;
+    keyId: string;
+    signatureBase64: string;
+  }): void | Promise<void>;
+}

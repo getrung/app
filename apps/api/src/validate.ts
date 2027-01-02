@@ -13,6 +13,11 @@ export type ApiErrorCode =
   | "TOO_LARGE"
   | "METHOD_NOT_ALLOWED"
   | "NOT_FOUND"
+  | "UNAUTHORIZED"
+  | "FORBIDDEN"
+  | "CONFLICT"
+  | "RATE_LIMITED"
+  | "UNAVAILABLE"
   | "INTERNAL";
 
 /** Error thrown for any malformed or rejected request body. */
