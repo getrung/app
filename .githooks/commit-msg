@@ -22,9 +22,15 @@ awk '
     namepart = stripped
     sub(/<.*$/, "", namepart)
     if (namepart ~ /[^a-z](claude|codex|gemini|glm|copilot|gpt|deepseek|mistral|qwen|llama|kimi|grok|assistant|agent|ai)[^a-z]/) next
-    # Email-domain-only agents ("noreply@anthropic.com" style) get caught by
-    # the known local part in the address: claude@... etc.
-    if (stripped ~ /<(claude|codex|gemini|glm|copilot|gpt|deepseek|noreply@anthropic\.com)@/) next
+    # Agent addresses: complete-address alternatives first ("noreply@anthropic.com"),
+    # then local-part alternatives ("claude@any-domain"). Both must sit inside
+    # the <...> of the trailer.
+    addr = stripped
+    if (match(addr, /<[^>]*>/)) {
+      addr = substr(addr, RSTART + 1, RLENGTH - 2)
+      if (addr ~ /^(noreply@anthropic\.com|claude@anthropic\.com|ai@|noreply@)/ ||
+          addr ~ /^(claude|codex|gemini|glm|copilot|gpt|deepseek)@/) next
+    }
   }
   print line
 }' "$msg_file" > "$tmp" || true

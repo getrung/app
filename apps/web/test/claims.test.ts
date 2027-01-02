@@ -167,13 +167,35 @@ test("landing copy contains no internal-mechanism terms", () => {
 test("landing copy invents no waitlist or user counts", () => {
   assert.ok(
     // Any "\d+ people|users|wallets" shape is an invented social proof, verb
-    // or not ("3 users", "12 wallets, and growing").
-    !/\b\d+\s+(people|users|wallets)\b/i.test(pageText),
+    // or not ("3 users", "12 wallets, and growing"). The up-to-20-char gap
+    // after the number keeps qualified variants like "100 active users" or
+    // "5,000 wallets worldwide" from slipping past a word-boundary-only
+    // pattern.
+    !/\b\d[\d,.]*\s*[^.]{0,20}?\b(people|users|wallets)\b/i.test(pageText),
     "no invented waitlist / user counts",
   );
   assert.ok(
     !/join\s*(the|our)\s*waitlist/i.test(pageText),
     "no fake waitlist signup",
+  );
+});
+
+test("qualified user counts are rejected too (regression)", () => {
+  const cases = [
+    "100 active users trust the ladder.",
+    "Over 5,000 wallets worldwide.",
+    "12 happy people signed up.",
+  ];
+  for (const c of cases) {
+    assert.ok(
+      /\b\d[\d,.]*\s*[^.]{0,20}?\b(people|users|wallets)\b/i.test(c),
+      `gate must catch: "${c}"`,
+    );
+  }
+  // The page's own copy (no social proof) must not trip the gate.
+  assert.ok(
+    !/\b\d[\d,.]*\s*[^.]{0,20}?\b(people|users|wallets)\b/i.test(pageText),
+    "gate must not false-positive on the current page copy",
   );
 });
 

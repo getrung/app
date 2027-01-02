@@ -19,7 +19,7 @@ tmp="$(mktemp)"
 # which would misfire on legitimate human domains) with a word boundary.
 grep -viE \
   -e '^[[:space:]*_>-]*generated[[:space:]]+with[[:space:]]+' \
-  -e '^[[:space:]*_>-]*co-authored-by:.*[^a-z](claude|codex|gemini|glm|copilot|gpt|deepseek|mistral|qwen|llama|kimi|grok|assistant|agent|ai)[^a-z]' \
+  -e '^[[:space:]*_>-]*co-authored-by:[^<]*[^a-z](claude|codex|gemini|glm|copilot|gpt|deepseek|mistral|qwen|llama|kimi|grok|assistant|agent|ai)[^a-z]' \
   "$msg_file" > "$tmp" || true
 # Re-add a single trailing newline.
 printf '%s\n' "$(cat "$tmp")" > "$msg_file"

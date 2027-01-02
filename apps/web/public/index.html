@@ -23,12 +23,10 @@
     <meta name="twitter:card" content="summary_large_image" />
 
     <!-- Inline CSS keeps the page dependency-free and first-paint fast. -->
-    <script>
-      // Runs before first paint: marks that JS is available so the scroll
-      // reveal CSS may hide .reveal elements pre-animation. Without JS the
-      // class never lands and every .reveal stays visible.
-      document.documentElement.classList.add("js");
-    </script>
+    <!-- The reveal-hiding .js class is NOT added here. It is added only
+         once the deferred GSAP/ScrollTrigger scripts have actually executed
+         (the init script below flips it), so a stalled or blocked library
+         download can never leave section content or the CTA hidden. -->
     <style>
       /* ---------------------------------------------------------------
          Rung landing — "Vault Green" palette
@@ -1345,6 +1343,11 @@
           // is deferred the standard way — by waiting for that event — and
           // still never blocks or races the library downloads.
           function initMotion() {
+            // GSAP really executed: only now is it safe to let the CSS hide
+            // .reveal elements pre-animation. If a deferred library download
+            // stalls, this class never lands and the page simply shows all
+            // content statically (the typeof guard below stays a backstop).
+            document.documentElement.classList.add("js");
             var reduce = window.matchMedia(
               "(prefers-reduced-motion: reduce)",
             ).matches;
