@@ -106,3 +106,25 @@ test("canonical payload is deterministic and field-bound", () => {
     buildCheckinPayload({ ...PAYLOAD, index: PAYLOAD.index + 1 }),
   );
 });
+
+test("RFC 4648 final-quantum validation rejects malformed base64", () => {
+  const kp = fixtureKeyPair();
+  const sig = signCheckin(PAYLOAD, kp.secretKeyHex);
+  // Node's decoder would silently accept these; the verifier must not.
+  for (const bad of ["A", "AA=A", "AAAA=", "AAAA=="]) {
+    assert.throws(
+      () => verifyCheckin(PAYLOAD, kp.publicKeyHex, bad),
+      MldsaError,
+      `expected MALFORMED for ${bad.slice(0, 20)}`,
+    );
+  }
+  // Truncated-but-RFC-valid encodings (3 data chars + 1 pad, 2 + 2 pad)
+  // pass the shape check and must fail verification (false), not throw.
+  assert.equal(verifyCheckin(PAYLOAD, kp.publicKeyHex, sig.slice(0, -1) + "="), false);
+  assert.equal(verifyCheckin(PAYLOAD, kp.publicKeyHex, sig.slice(0, -2) + "=="), false);
+  // The real signature (padded, 3309 bytes) and its unpadded form both
+  // still verify.
+  assert.equal(verifyCheckin(PAYLOAD, kp.publicKeyHex, sig), true);
+  const unpadded = sig.replace(/=+$/, "");
+  assert.equal(verifyCheckin(PAYLOAD, kp.publicKeyHex, unpadded), true);
+});

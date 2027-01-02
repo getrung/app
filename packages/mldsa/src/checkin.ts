@@ -110,11 +110,38 @@ function assertPayloadShape(payload: CheckinPayload): void {
   }
 }
 
-/** Standard base64 shape (with optional padding); anything else is caller bug. */
+/**
+ * Standard base64 shape with RFC 4648 §4 final-quantum validation: the
+ * length minus padding must be 2, 3 or 4 mod 4, and padding may only
+ * complete the final quantum ("A", "AAAA=" etc. are rejected even though
+ * Node's decoder would tolerate them). Valid unpadded encodings are
+ * accepted.
+ */
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
-function base64ToBytes(value: string): Buffer {
+export function isValidBase64Signature(value: string): boolean {
   if (typeof value !== "string" || value.length === 0 || !BASE64_RE.test(value)) {
+    return false;
+  }
+  const padding = value.length - value.replace(/=+$/, "").length;
+  const dataLen = value.length - padding;
+  const finalQuantum = dataLen % 4;
+  // 0 mod 4 with padding, 1 mod 4 (impossible), or padding that does not
+  // exactly complete the final quantum are all invalid.
+  if (padding > 0 && (finalQuantum === 0 || finalQuantum === 1)) {
+    return false;
+  }
+  if (padding > 1 && finalQuantum !== 2) {
+    return false; // "=="" only legal after a 2-char final quantum
+  }
+  if (finalQuantum === 1) {
+    return false; // a 1-char trailing quantum can never be valid
+  }
+  return true;
+}
+
+function base64ToBytes(value: string): Buffer {
+  if (!isValidBase64Signature(value)) {
     throw new MldsaError("MALFORMED", "signature must be base64");
   }
   return Buffer.from(value, "base64");

@@ -400,9 +400,11 @@ export async function recordCheckin(
     const proof = parseMldsaProof(proofField);
     // Signature payload is the exact already-validated state being acted
     // on, so nothing can be signed for one rung/height and replayed for
-    // another.
+    // another. The verifier may be synchronous or asynchronous: the result
+    // is awaited either way so an async rejection can never fall through
+    // to state changes (CWE-863).
     try {
-      deps.checkinSignatures.verify({
+      await deps.checkinSignatures.verify({
         ladderId: id,
         index,
         actor,

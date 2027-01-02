@@ -28,6 +28,7 @@ export {
 } from "./keys.ts";
 export {
   buildCheckinPayload,
+  isValidBase64Signature,
   signCheckin,
   verifyCheckin,
   verifyCheckinWithKey,

@@ -159,10 +159,12 @@ export interface JobQueue {
  */
 export interface CheckinSignatureVerifier {
   /**
-   * Verify the signature for one check-in. Throws on any failure (missing
-   * key id, unregistered key, invalid signature); returns normally on
-   * success. `actor`/`index`/`height`/`ladderId` are the already-validated
-   * body fields, so the verified payload is exactly the acted-on state.
+   * Verify the signature for one check-in. Throws (or rejects) on any
+   * failure (missing key id, unregistered key, invalid signature); resolves
+   * normally on success. `actor`/`index`/`height`/`ladderId` are the
+   * already-validated body fields, so the verified payload is exactly the
+   * acted-on state. Asynchronous implementations are supported: the caller
+   * awaits this call, so a rejected promise denies the check-in.
    */
   verify(input: {
     ladderId: string;
@@ -171,5 +173,5 @@ export interface CheckinSignatureVerifier {
     height: number;
     keyId: string;
     signatureBase64: string;
-  }): void;
+  }): void | Promise<void>;
 }

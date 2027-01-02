@@ -406,3 +406,62 @@ test("malformed proof shapes are VALIDATION errors", async () => {
 test("empty checkinSignatures config stops startup (fail closed)", () => {
   assert.throws(() => new MldsaCheckinVerifier({ publicKeys: {} }), MldsaError);
 });
+
+test("async verifier: rejected promise denies the check-in (no state change)", async () => {
+  const s = await start({
+    checkinSignatures: {
+      verify: (input: { signatureBase64: string }) =>
+        input.signatureBase64 === "AAAA"
+          ? Promise.reject(new Error("denied by async verifier"))
+          : Promise.resolve(),
+    },
+  });
+  try {
+    const ladder = await createLadder(s);
+    const res = await req(s.baseUrl, `/ladders/${ladder.id}/checkins`, "POST", {
+      ...checkinBody(),
+      mldsa: { keyId: "owner-key", signatureBase64: "AAAA" },
+    });
+    assert.equal(res.status, 403);
+    const view = await req(s.baseUrl, `/ladders/${ladder.id}`, "GET", undefined);
+    assert.equal(view.json.rungs[0].status, "funded");
+  } finally {
+    await s.close();
+    resetCore();
+  }
+});
+
+test("async verifier: resolving promise records the check-in", async () => {
+  const kp = generateMldsaKeyPair();
+  const s = await start({
+    checkinSignatures: {
+      async verify(input: { keyId: string; signatureBase64: string }) {
+        if (input.keyId !== "owner-key") throw new Error("unregistered");
+        // Delegate to the real verifier to prove the async path works with
+        // a genuine crypto check.
+        const { MldsaCheckinVerifier } = await import("../../../packages/mldsa/src/index.ts");
+        // Verify the signature BEFORE returning the promise (the real
+        // verifier's contract).
+        new MldsaCheckinVerifier({ publicKeys: { "owner-key": kp.publicKeyHex } })
+          .verify(input as never);
+      },
+    },
+  });
+  try {
+    const ladder = await createLadder(s);
+    const body = checkinBody();
+    const signatureBase64 = signCheckin(
+      { ladderId: ladder.id, index: body.index, actor: body.actor, height: body.height },
+      kp.secretKeyHex,
+    );
+    const res = await req(s.baseUrl, `/ladders/${ladder.id}/checkins`, "POST", {
+      ...body,
+      mldsa: { keyId: "owner-key", signatureBase64 },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.rung.status, "closed-by-owner");
+  } finally {
+    await s.close();
+    resetCore();
+  }
+});
