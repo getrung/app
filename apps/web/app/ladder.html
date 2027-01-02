@@ -257,7 +257,12 @@
       need("total", perRungMicro >= 1000,
         "Terlalu kecil — setiap anak tangga butuh minimal 1.000 microNOID (0,001 NOID).");
       need("total", total * 1000000 <= 1e12, "Maksimal 1.000.000 NOID.");
-      need("total", Number.isInteger(total) && (total * 1000000) % count === 0,
+      // NOID may be fractional (up to 6 decimals); core checks divisibility
+      // on the microNOID integer, so do the same — 0.5 NOID over 2 rungs is fine.
+      var totalMicro = Math.round(total * 1000000);
+      need("total", /^\d+(\.\d{1,6})?$/.test(v.total),
+        "Total boleh berupa desimal hingga 6 angka di belakang koma (mikroNOID).");
+      need("total", totalMicro % count === 0,
         "Total harus habis dibagi rata ke jumlah anak tangga (mis. 3 anak tangga, total 0,003 NOID).");
     }
 
@@ -456,26 +461,43 @@
       var retry = function () {
         Rung.get("/ladders").then(function (res) {
           var body = state.lastPlanBody || {};
-          var match = null;
-          (res && res.ladders || []).forEach(function (l) {
-            if (l.owner === body.owner && l.heir === body.heir &&
-                l.rungCount === body.rungCount &&
-                (!state.lastLoadIds || state.lastLoadIds.indexOf(l.id) === -1)) {
-              match = l;
+          // Candidates: ladders this tab has never seen before that share
+          // owner/heir/rungCount with the plan. A list entry has no amounts,
+          // so each candidate is confirmed against its FULL detail before
+          // being declared the result of the failed creation.
+          var candidates = (res && res.ladders || []).filter(function (l) {
+            return l.owner === body.owner && l.heir === body.heir &&
+              l.rungCount === body.rungCount &&
+              (!state.lastLoadIds || state.lastLoadIds.indexOf(l.id) === -1);
+          });
+          var sameShape = function (p) {
+            return p && p.owner === body.owner && p.heir === body.heir &&
+              p.startHeight === body.startHeight &&
+              p.silenceBlocks === body.silenceBlocks &&
+              p.periodBlocks === body.periodBlocks &&
+              p.rungCount === body.rungCount &&
+              p.totalAmountMicroNoid === body.totalAmountMicroNoid;
+          };
+          Promise.all(candidates.map(function (l) {
+            return Rung.get("/ladders/" + encodeURIComponent(l.id)).catch(function () { return null; });
+          })).then(function (details) {
+            var match = null;
+            for (var i = 0; i < details.length; i++) {
+              if (details[i] && sameShape(details[i].params)) { match = candidates[i]; break; }
+            }
+            if (match) {
+              state.lastPlan = null;
+              state.lastPlanBody = null;
+              el.btnCreate.disabled = true;
+              Rung.toast("Tangga sudah terpasang sebelumnya: " + match.id, "ok");
+              loadList().then(function () { openDetail(match.id, false); });
+            } else if (state.lastPlan) {
+              el.btnCreate.disabled = false;
+              errorBanner(Rung.errText(e) + " — rencana masih tersimpan, coba pasang lagi.", null);
+            } else {
+              errorBanner(Rung.errText(e), null);
             }
           });
-          if (match) {
-            state.lastPlan = null;
-            state.lastPlanBody = null;
-            el.btnCreate.disabled = true;
-            Rung.toast("Tangga sudah terpasang sebelumnya: " + match.id, "ok");
-            loadList().then(function () { openDetail(match.id, false); });
-          } else if (state.lastPlan) {
-            el.btnCreate.disabled = false;
-            errorBanner(Rung.errText(e) + " — rencana masih tersimpan, coba pasang lagi.", null);
-          } else {
-            errorBanner(Rung.errText(e), null);
-          }
         }).catch(function () {
           // List check itself failed: keep the plan but do NOT auto-offer a
           // retry until the user presses "Hitung rencana" again.
