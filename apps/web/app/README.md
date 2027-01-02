@@ -7,9 +7,11 @@ talk to the API in `apps/api` and share `app.css` + `app.js`.
 ## Run locally
 
 ```sh
-# 1. Start the API (dev mode: open auth, in-memory store)
+# 1. Start the API (dev mode: open auth, in-memory store) with this page's
+#    origin allowlisted, or the browser blocks every response
 cd apps/api
-RUNG_API_PORT=8787 RUNG_STORE_BACKEND=memory RUNG_DEPLOY_MODE=dev npm start
+RUNG_API_PORT=8787 RUNG_STORE_BACKEND=memory RUNG_DEPLOY_MODE=dev \
+RUNG_CORS_ORIGINS=http://127.0.0.1:8080 npm start
 
 # 2. Serve these screens from a second origin/port
 cd apps/web/app
@@ -20,9 +22,8 @@ python3 -m http.server 8080
 Because the screens run on a different origin than the API, the API must
 allow this page's exact origin via CORS:
 
-```sh
-RUNG_CORS_ORIGINS=http://127.0.0.1:8080 npm start   # in apps/api
-```
+(Change the port in `RUNG_CORS_ORIGINS` if you serve these screens from a
+different origin.)
 
 Without `RUNG_CORS_ORIGINS` the browser blocks every response and the
 screens fall back to the labeled simulator data (a server that is truly

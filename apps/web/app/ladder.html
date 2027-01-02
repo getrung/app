@@ -161,6 +161,7 @@
     detailSeq: 0,      // monotonically rising; only the latest detail renders
     planSeq: 0,        // rising per form edit; stale plan responses never apply
     lastLoadIds: [],   // ids rendered by the last successful list load
+    uncertainBody: null, // frozen body of a creation whose outcome is unknown
   };
 
   // ------------------------------------------------------------------
@@ -396,7 +397,9 @@
       state.lastPlan = p;
       state.lastPlanBody = body;
       renderPlan(p);
-      el.btnCreate.disabled = false;
+      // While an earlier creation's outcome is still unknown, a fresh plan
+      // must not unlock a second POST for it.
+      el.btnCreate.disabled = !!state.uncertainBody;
       el.createMsg.innerHTML = "";
       done();
     }).catch(function (e) {
@@ -415,6 +418,15 @@
   // ------------------------------------------------------------------
   function doCreate() {
     if (!state.lastPlan || state.creating) return;
+    // An earlier creation may or may not have landed; until the check-in of
+    // the ladder list confirms one way or the other, no second POST is sent.
+    if (state.uncertainBody) {
+      el.btnCreate.disabled = true;
+      errorBanner(
+        "Hasil pembuatan sebelumnya belum pasti. Periksa daftar tangga, lalu " +
+        "tekan Coba lagi untuk memeriksa ulang.", retryUncertain);
+      return;
+    }
     // The plan was computed for exactly the form values captured at "Hitung
     // rencana" time; creation in another mode (e.g. the simulator banner is
     // now showing) must never happen from a stale or off-mode plan.
@@ -460,7 +472,7 @@
       // creation as done; only then is a retry safe to offer.
       var retry = function () {
         Rung.get("/ladders").then(function (res) {
-          var body = state.lastPlanBody || {};
+          var body = state.uncertainBody || state.lastPlanBody || {};
           // Candidates: ladders this tab has never seen before that share
           // owner/heir/rungCount with the plan. A list entry has no amounts,
           // so each candidate is confirmed against its FULL detail before
@@ -492,21 +504,26 @@
               if (details[i] && sameShape(details[i].params)) { match = candidates[i]; break; }
             }
             if (unresolved) {
-              // Don't touch lastPlan/lastPlanBody: stay blocked, offer only a
-              // read-only verification retry (re-run this reconciliation).
+              // Stay blocked on creation until reconciliation succeeds: keep
+              // the submitted body and a flag doCreate() checks. Only a
+              // read-only verification retry (re-run of this recovery) is
+              // offered — never another POST.
+              state.uncertainBody = state.lastPlanBody;
               el.btnCreate.disabled = true;
               errorBanner(
                 "Hasil pembuatan tidak pasti — gagal memverifikasi apakah tangga sudah tersimpan. " +
-                "Periksa daftar tangga, lalu tekan Coba lagi untuk memeriksa ulang.", null, retry);
+                "Periksa daftar tangga, lalu tekan Coba lagi untuk memeriksa ulang.", retry);
               return;
             }
             if (match) {
+              state.uncertainBody = null;
               state.lastPlan = null;
               state.lastPlanBody = null;
               el.btnCreate.disabled = true;
               Rung.toast("Tangga sudah terpasang sebelumnya: " + match.id, "ok");
               loadList().then(function () { openDetail(match.id, false); });
             } else if (state.lastPlan) {
+              state.uncertainBody = null; // confirmed: no ladder was created
               el.btnCreate.disabled = false;
               errorBanner(Rung.errText(e) + " — rencana masih tersimpan, coba pasang lagi.", null);
             } else {
@@ -523,6 +540,62 @@
         });
       };
       retry();
+    });
+  }
+
+  // Read-only reconciliation retry for an uncertain creation outcome.
+  function retryUncertain() {
+    var body = state.uncertainBody;
+    if (!body) { setError(""); return; }
+    setError("");
+    Rung.get("/ladders").then(function (res) {
+      var candidates = (res && res.ladders || []).filter(function (l) {
+        return l.owner === body.owner && l.heir === body.heir &&
+          l.rungCount === body.rungCount &&
+          (!state.lastLoadIds || state.lastLoadIds.indexOf(l.id) === -1);
+      });
+      if (!candidates.length) {
+        // No new ladder appeared: the failed POST never stored one.
+        state.uncertainBody = null;
+        if (state.lastPlan) el.btnCreate.disabled = false;
+        return;
+      }
+      var unresolved = false;
+      Promise.all(candidates.map(function (l) {
+        return Rung.get("/ladders/" + encodeURIComponent(l.id)).then(
+          function (d) { return d; },
+          function () { unresolved = true; return null; }
+        );
+      })).then(function (details) {
+        if (unresolved) {
+          errorBanner(
+            "Hasil pembuatan tidak pasti — gagal memverifikasi apakah tangga sudah tersimpan. " +
+            "Periksa daftar tangga, lalu tekan Coba lagi untuk memeriksa ulang.", retryUncertain);
+          return;
+        }
+        var same = function (p) {
+          return p && p.owner === body.owner && p.heir === body.heir &&
+            p.startHeight === body.startHeight &&
+            p.silenceBlocks === body.silenceBlocks &&
+            p.periodBlocks === body.periodBlocks &&
+            p.rungCount === body.rungCount &&
+            p.totalAmountMicroNoid === body.totalAmountMicroNoid;
+        };
+        var match = null;
+        for (var i = 0; i < details.length; i++) {
+          if (details[i] && same(details[i].params)) { match = candidates[i]; break; }
+        }
+        if (match) {
+          state.uncertainBody = null;
+          Rung.toast("Tangga sudah terpasang sebelumnya: " + match.id, "ok");
+          loadList().then(function () { openDetail(match.id, false); });
+        } else {
+          state.uncertainBody = null;
+          if (state.lastPlan) el.btnCreate.disabled = false;
+        }
+      });
+    }).catch(function (e2) {
+      errorBanner(Rung.errText(e2) + " — periksa daftar tangga, lalu coba lagi.", retryUncertain);
     });
   }
 
