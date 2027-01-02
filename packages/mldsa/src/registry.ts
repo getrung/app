@@ -93,18 +93,19 @@ export class MldsaCheckinVerifier {
   }): void {
     const registered = this.keys.get(input.keyId);
     if (registered === undefined) {
-      throw new MldsaError("VERIFY_FAILED", "check-in key id is not registered");
+      throw unauthorized();
     }
     // Authorization scope BEFORE crypto: a key not granted for this
-    // ladder/actor is denied without running verification, so grant
-    // violations fail identically to unknown keys.
+    // ladder/actor is denied without running verification, with the SAME
+    // message as an unknown key — denial reasons must not distinguish
+    // "unregistered" from "out of scope", or a probe learns registry shape.
     if (
       registered.ladders !== "*" && !registered.ladders.has(input.ladderId)
     ) {
-      throw new MldsaError("VERIFY_FAILED", "check-in key is not granted for this ladder");
+      throw unauthorized();
     }
     if (!registered.actors.has(input.actor)) {
-      throw new MldsaError("VERIFY_FAILED", "check-in key is not granted for this actor");
+      throw unauthorized();
     }
     const ok = verifyCheckinWithKey(
       {
@@ -120,6 +121,11 @@ export class MldsaCheckinVerifier {
       throw new MldsaError("VERIFY_FAILED", "check-in signature verification failed");
     }
   }
+}
+
+/** The single indistinguishable authorization denial. */
+function unauthorized(): MldsaError {
+  return new MldsaError("VERIFY_FAILED", "check-in signature authorization failed");
 }
 
 /** Normalize the ladder scope: undefined/"*" = wildcard, else a strict set. */

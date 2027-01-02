@@ -45,16 +45,26 @@ test("actor-scoped grant: owner key cannot act as heir and vice versa", () => {
   assert.doesNotThrow(() =>
     v.verify({ ...OWNER, keyId: "owner", signatureBase64: ownerSig }),
   );
-  // Owner key trying the heir role: denied before crypto.
+  // Owner key trying the heir role: denied. The request carries a
+  // CRYPTOGRAPHICALLY VALID owner signature over the heir payload, so the
+  // denial proves actor-scope enforcement, not a signature failure.
   const heirBody = { ...OWNER, actor: "heir" as const, height: 5_000 };
+  const ownerSigForHeir = signCheckin(heirBody, owner.secretKeyHex);
   assert.throws(
-    () => v.verify({ ...heirBody, keyId: "owner", signatureBase64: ownerSig }),
+    () => v.verify({ ...heirBody, keyId: "owner", signatureBase64: ownerSigForHeir }),
     MldsaError,
   );
   // Heir key acting as heir: fine.
   const heirSig = signCheckin(heirBody, heir.secretKeyHex);
   assert.doesNotThrow(() =>
     v.verify({ ...heirBody, keyId: "heir", signatureBase64: heirSig }),
+  );
+  // Reverse denial: heir key signing an owner payload (valid heir
+  // signature over OWNER) is denied by actor scope alone.
+  const heirSigForOwner = signCheckin(OWNER, heir.secretKeyHex);
+  assert.throws(
+    () => v.verify({ ...OWNER, keyId: "heir", signatureBase64: heirSigForOwner }),
+    MldsaError,
   );
 });
 
@@ -89,15 +99,25 @@ test("unknown key id and out-of-scope requests fail identically, before crypto",
   const sig = signCheckin(OWNER, kp.secretKeyHex);
   assert.throws(
     () => v.verify({ ...OWNER, keyId: "nope", signatureBase64: sig }),
-    (err: unknown) => err instanceof MldsaError && err.code === "VERIFY_FAILED",
+    MldsaError,
   );
-  // Garbage signature under an out-of-scope request must report the SCOPE
-  // denial (authorization happens first; a verifier that leaks "bad
-  // signature" instead of "not your ladder" would be a grant oracle).
-  assert.throws(
-    () => v.verify({ ...OWNER, ladderId: "lddr-b", keyId: "k", signatureBase64: "AAAA" }),
-    (err: unknown) => err instanceof MldsaError && err.message.includes("granted for this ladder"),
-  );
+  // Garbage signature under an out-of-scope request must report the SAME
+  // denial as an unknown key (authorization happens first and its message
+  // is shared, so a probe learns nothing about registry shape).
+  try {
+    v.verify({ ...OWNER, ladderId: "lddr-b", keyId: "k", signatureBase64: "AAAA" });
+    assert.fail("must throw");
+  } catch (err) {
+    assert.ok(err instanceof MldsaError);
+    assert.equal(err.message, "check-in signature authorization failed");
+  }
+  try {
+    v.verify({ ...OWNER, keyId: "nope", signatureBase64: sig });
+    assert.fail("must throw");
+  } catch (err) {
+    assert.ok(err instanceof MldsaError);
+    assert.equal(err.message, "check-in signature authorization failed");
+  }
 });
 
 test("construction is fail-closed: zero keys, bad hex, bad scopes stop startup", () => {
