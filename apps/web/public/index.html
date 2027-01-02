@@ -355,7 +355,7 @@
         margin-inline: auto;
         width: 100%;
       }
-      .hero-visual canvas {
+      .hero-visual svg{display:none} @media (prefers-reduced-motion: reduce){.hero-visual svg{display:block}.hero-visual canvas{display:none}} .hero-visual canvas {
         position: absolute;
         /* bottom band reserved for the amount counter: top 6% + height 79%
            ends at 85%, leaving the strip below for the counter pill. */
@@ -1542,7 +1542,7 @@
       <script type="module">
         import { initHeroScene } from "./vendor/rung-scene.js";
         // The scene self-gates on reduced motion / WebGL availability.
-        initHeroScene(document.getElementById("hero-canvas"));
+        initHeroScene(document.getElementById("hero-canvas"));document.querySelector(".hero-visual svg").style.display="none";
       </script>
   </body>
 </html>
