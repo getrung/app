@@ -16,6 +16,10 @@
  *  - key not granted for this ladder/actor -> denial;
  *  - malformed signature -> denial;
  *  - invalid signature -> denial.
+ *
+ * All authorization-level denials (unknown key, out of scope, invalid
+ * signature) share ONE message so a probe cannot distinguish registry
+ * shape or grant boundaries from denial text.
  */
 import { verifyCheckinWithKey } from "./checkin.ts";
 import { importPublicKey } from "./keys.ts";
@@ -118,7 +122,7 @@ export class MldsaCheckinVerifier {
       input.signatureBase64,
     );
     if (!ok) {
-      throw new MldsaError("VERIFY_FAILED", "check-in signature verification failed");
+      throw unauthorized();
     }
   }
 }

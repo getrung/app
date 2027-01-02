@@ -120,6 +120,23 @@ test("unknown key id and out-of-scope requests fail identically, before crypto",
   }
 });
 
+test("invalid signature under a granted key denies with the SAME message as unknown keys", () => {
+  const kp = generateMldsaKeyPair();
+  const v = new MldsaCheckinVerifier({ publicKeys: { k: kp.publicKeyHex } });
+  const shared = "check-in signature authorization failed";
+  // Valid shape, wrong signature bytes: denial, not a distinguishable
+  // "bad signature" message.
+  assert.throws(
+    () => v.verify({ ...OWNER, keyId: "k", signatureBase64: Buffer.alloc(3309).toString("base64") }),
+    (err: unknown) => err instanceof MldsaError && err.message === shared,
+  );
+  // Identical message for an unknown key id.
+  assert.throws(
+    () => v.verify({ ...OWNER, keyId: "nope", signatureBase64: Buffer.alloc(3309).toString("base64") }),
+    (err: unknown) => err instanceof MldsaError && err.message === shared,
+  );
+});
+
 test("construction is fail-closed: zero keys, bad hex, bad scopes stop startup", () => {
   assert.throws(() => new MldsaCheckinVerifier({ publicKeys: {} }), MldsaError);
   assert.throws(
