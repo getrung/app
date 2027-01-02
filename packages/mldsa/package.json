@@ -5,7 +5,7 @@
   "description": "Rung ML-DSA (NIST FIPS 204) check-in authorization: keypair generation, canonical check-in payload signing and server-side verification via node:crypto. Zero dependencies.",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.6.0"
   },
   "scripts": {
     "test": "node --test \"test/*.test.ts\""

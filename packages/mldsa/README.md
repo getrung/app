@@ -4,8 +4,9 @@ Quantum-safe authorization for the Rung check-in / claim layer: ML-DSA-65
 keypair generation, canonical check-in payload signing (client side), and
 server-side verification against a registered public-key registry.
 TypeScript, erasable syntax only, Node 24 built-ins only, zero dependencies
-— ML-DSA comes from `node:crypto` (OpenSSL 3.5+), which Node 24 implements
-natively.
+— ML-DSA comes from `node:crypto`, natively supported since Node 24.6.0
+(engines floor: `>=24.6.0`; earlier Node 24 releases cannot run the ML-DSA
+operations).
 
 **Scope boundary (honest limit):** this protects WHO can authorize a
 check-in or heir claim — the authorization layer only. It does NOT make the

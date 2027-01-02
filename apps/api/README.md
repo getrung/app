@@ -28,12 +28,15 @@ Environment knobs exist for standalone smoke runs only:
   ML-DSA-65 (NIST FIPS 204) PUBLIC keys (hex SPKI DER). When set, every
   recorded check-in (`POST /ladders/{id}/checkins`) must carry an
   `mldsa: { keyId, signatureBase64 }` proof: an ML-DSA signature over the
-  exact `ladder:<id> rung:<index> actor:<actor> height:<height>` payload.
+  exact canonical payload
+  `rung-checkin/v1 mldsa65 ladder:<id> rung:<index> actor:<actor> height:<height>`
+  (UTF-8 bytes; pure ML-DSA, no pre-hashing).
   Missing, unregistered, malformed or invalid proofs are denied (fail
   closed) before any rung state changes. Unset = the layer is disabled and
   check-ins behave as before — an explicit deployment decision, never a
   fallback. The registry holds PUBLIC keys only; the ML-DSA secret key
-  stays with the check-in client. Note this authorizes the check-in/claim
+  stays with the check-in client. Native ML-DSA requires Node >= 24.6.0
+  (packages/mldsa's engines floor). Note this authorizes the check-in/claim
   layer only — it does not make the rung chain itself post-quantum.
 
 Real deployments should NOT rely on env: wire `startServer({ ... })` options

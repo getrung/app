@@ -6,7 +6,8 @@
  * check-in or heir claim — it does not make the rung chain itself
  * post-quantum; chain-level signatures are out of scope here.
  *
- * Zero dependencies; ML-DSA comes from node:crypto (Node 24+, OpenSSL 3.5+).
+ * Zero dependencies; ML-DSA comes from node:crypto (requires Node >= 24.6.0,
+ * where native ML-DSA support landed).
  * No network access, no persistent storage, no secret material at rest.
  */
 export {

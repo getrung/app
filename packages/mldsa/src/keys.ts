@@ -2,9 +2,9 @@
  * ML-DSA (NIST FIPS 204) key handling for Rung check-in authorization.
  *
  * Parameter set: ML-DSA-65 (category 3) — the middle security level, matching
- * the recommendation FIPS 204 gives for general-purpose signatures. Node 24
- * implements ML-DSA natively via `node:crypto` (OpenSSL 3.5+), so this
- * package stays zero-dependency with no bundled crypto.
+ * the recommendation FIPS 204 gives for general-purpose signatures. Node
+ * (>= 24.6.0) implements ML-DSA natively via `node:crypto`, so this package
+ * stays zero-dependency with no bundled crypto.
  *
  * Keys travel as hex of the standard SPKI (public) / PKCS#8 (secret) DER
  * encodings, so any FIPS 204 implementation can consume them. The secret key
