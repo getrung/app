@@ -47,7 +47,8 @@
           <div class="field">
             <label for="f-start">Mulai menabung pada tinggi blok</label>
             <input class="input mono" id="f-start" type="number" min="0" step="1" required>
-            <div class="hint">Posisi awal di rantai. Isi <strong>0</strong> untuk mulai dari sekarang.</div>
+            <div class="hint">Posisi awal di rantai — angka tinggi blok apa adanya, bukan
+            "sekarang". Untuk mulai hari ini, isi tinggi blok terkini (lihat Check-in).</div>
           </div>
           <div class="field">
             <label for="f-silence">Lama diam awal (hari)</label>
@@ -159,6 +160,7 @@
     detailId: null,
     detailSeq: 0,      // monotonically rising; only the latest detail renders
     planSeq: 0,        // rising per form edit; stale plan responses never apply
+    lastLoadIds: [],   // ids rendered by the last successful list load
   };
 
   // ------------------------------------------------------------------
@@ -255,6 +257,8 @@
       need("total", perRungMicro >= 1000,
         "Terlalu kecil — setiap anak tangga butuh minimal 1.000 microNOID (0,001 NOID).");
       need("total", total * 1000000 <= 1e12, "Maksimal 1.000.000 NOID.");
+      need("total", Number.isInteger(total) && (total * 1000000) % count === 0,
+        "Total harus habis dibagi rata ke jumlah anak tangga (mis. 3 anak tangga, total 0,003 NOID).");
     }
 
     var fee = Number(v.fee);
@@ -422,6 +426,7 @@
     el.btnPlan.disabled = true;
     showLoading(el.createLoading, "Memasang tangga…");
     el.createMsg.innerHTML = "";
+    setError(""); // a fresh attempt must not sit under the last failure
 
     Rung.post("/ladders", state.lastPlanBody).then(function (created) {
       state.creating = false;
@@ -442,10 +447,45 @@
       state.creating = false;
       hideLoading(el.createLoading);
       el.btnPlan.disabled = false;
-      // Retry only makes sense when the plan is still the one on screen: a
-      // form edit while the request ran has already invalidated it.
-      if (state.lastPlan) el.btnCreate.disabled = false;
-      errorBanner(Rung.errText(e) + " — rencana masih tersimpan, coba pasang lagi.", null);
+      // The request may have REACHED the server before failing (lost
+      // response, notification error after the store write): the ladder
+      // could already exist. Do not offer a blind retry — that would
+      // create a second ladder. Re-check the list first: if a ladder with
+      // the same owner+heir+total appeared since the last load, treat the
+      // creation as done; only then is a retry safe to offer.
+      var retry = function () {
+        Rung.get("/ladders").then(function (res) {
+          var body = state.lastPlanBody || {};
+          var match = null;
+          (res && res.ladders || []).forEach(function (l) {
+            if (l.owner === body.owner && l.heir === body.heir &&
+                l.rungCount === body.rungCount &&
+                (!state.lastLoadIds || state.lastLoadIds.indexOf(l.id) === -1)) {
+              match = l;
+            }
+          });
+          if (match) {
+            state.lastPlan = null;
+            state.lastPlanBody = null;
+            el.btnCreate.disabled = true;
+            Rung.toast("Tangga sudah terpasang sebelumnya: " + match.id, "ok");
+            loadList().then(function () { openDetail(match.id, false); });
+          } else if (state.lastPlan) {
+            el.btnCreate.disabled = false;
+            errorBanner(Rung.errText(e) + " — rencana masih tersimpan, coba pasang lagi.", null);
+          } else {
+            errorBanner(Rung.errText(e), null);
+          }
+        }).catch(function () {
+          // List check itself failed: keep the plan but do NOT auto-offer a
+          // retry until the user presses "Hitung rencana" again.
+          errorBanner(Rung.errText(e) + " — periksa daftar tangga untuk memastikan " +
+            "tangga belum terpasang, lalu hitung rencana lagi.", null);
+          state.lastPlan = null;
+          state.lastPlanBody = null;
+        });
+      };
+      retry();
     });
   }
 
@@ -453,6 +493,10 @@
   // Daftar tangga.
   // ------------------------------------------------------------------
   function renderList(ladders) {
+    // Remember which ids were visible at last load: the uncertain-creation
+    // recovery in doCreate() uses the DIFFERENCE to spot a ladder that was
+    // created by a request the browser never heard back from.
+    state.lastLoadIds = ladders.map(function (l) { return l.id; });
     if (!ladders.length) {
       el.listSub.textContent = "";
       el.heightInput = null;
@@ -758,7 +802,13 @@
       return;
     }
     loadList().catch(function (e) {
-      errorBanner(Rung.errText(e) + " — daftar tangga gagal dimuat.", loadList);
+      function retryList() {
+        setError("");
+        loadList().catch(function (e2) {
+          errorBanner(Rung.errText(e2) + " — daftar tangga gagal dimuat.", retryList);
+        });
+      }
+      errorBanner(Rung.errText(e) + " — daftar tangga gagal dimuat.", retryList);
     });
     var wanted = new URLSearchParams(window.location.search).get("id");
     if (wanted) openDetail(wanted, true);

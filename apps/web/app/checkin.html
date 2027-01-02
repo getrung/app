@@ -425,6 +425,10 @@
           })
           .catch(function (e) {
             recording = false;
+            // The close itself succeeded and the toast already confirmed
+            // it; if the plan was invalidated meanwhile, the stale refresh
+            // failure must not paint an error banner for a dead context.
+            if (seq !== planSeq) return;
             // The close itself DID succeed: never re-enable its button (a
             // second click would just answer 409). The plan refresh retry
             // below is the recovery path that renders the fresh plan.
@@ -454,6 +458,15 @@
         for (var j = 0; j < btns.length; j++) btns[j].disabled = false;
         var raw = e && e.message ? " (" + e.message + ")" : "";
         var extra = "";
+        if (e && /mldsa/i.test(e.message || "")) {
+          // Signed-mode deployment: this screen cannot produce the
+          // signature; the key holder signs the check-in elsewhere.
+          errorBanner(
+            "API ini menuntut tanda tangan check-in (mode mldsa). Layar ini tidak bisa " +
+            "menandatangani — lakukan penutupan lewat alat yang memegang kunci tanda tangan.",
+            extra);
+          return;
+        }
         if (e && e.code === "CONFLICT") {
           extra = "<br><span class='small'>Tekan \u201CSusun rencana check-in\u201D lagi untuk memuat kondisi terbaru.</span>";
         }

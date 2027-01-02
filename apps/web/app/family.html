@@ -245,6 +245,9 @@
     Rung.get("/ladders/" + encodeURIComponent(id) + "/heir?height=" + encodeURIComponent(h))
       .then(function (d) {
         if (seq !== state.seq) return; // the selection changed meanwhile
+        // The heir endpoint carries no id; without this the info block,
+        // the Check-in link and the expiry hint would all read "undefined".
+        d.id = id;
         simSlot.innerHTML = "";
         render(d);
         return addNearestHint(d, seq);
@@ -355,7 +358,17 @@
     }).catch(function (e) {
       if (e && (e.code === "NETWORK" || e.code === "TIMEOUT")) { enterSim(); loadStatus(); return; }
       pickHint.textContent = "Daftar tangga tidak bisa dimuat.";
-      errorBanner(Rung.errText(e), loadLadders);
+      // Retry = the complete flow: clear the banner, reload the list, then
+      // render the selected ladder's status when one is available.
+      errorBanner(Rung.errText(e), function retryLoad() {
+        setError("");
+        loadLadders().then(function (any) {
+          if (any) loadStatus();
+        }).catch(function (e2) {
+          pickHint.textContent = "Daftar tangga tidak bisa dimuat.";
+          errorBanner(Rung.errText(e2), retryLoad);
+        });
+      });
     });
   });
 })();

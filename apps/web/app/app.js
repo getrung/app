@@ -231,10 +231,16 @@
       return Promise.reject(refused);
     }
     if (key) headers["x-rung-api-key"] = key;
-    return fetch(base + path, {
+    // A trailing slash on the stored base would double into "//path" and
+    // the API would 404 it; strip it, keeping any configured path prefix.
+    var url = base.replace(/\/+$/, "") + path;
+    return fetch(url, {
       method: opts.method || "GET",
       headers: headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      // A cross-origin redirect could carry the API key to a plaintext or
+      // hostile host; with a credential attached, redirects are refused.
+      redirect: key ? "error" : "follow",
       signal: controller.signal,
     }).then(function (res) {
       // The timeout must stay armed until the BODY is consumed: fetch()
