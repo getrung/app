@@ -445,7 +445,8 @@
     el.createMsg.innerHTML = "";
     setError(""); // a fresh attempt must not sit under the last failure
 
-    Rung.post("/ladders", state.lastPlanBody).then(function (created) {
+    var submittedBody = state.lastPlanBody;
+    Rung.post("/ladders", submittedBody).then(function (created) {
       state.creating = false;
       hideLoading(el.createLoading);
       el.btnPlan.disabled = false;
@@ -508,7 +509,7 @@
               // the submitted body and a flag doCreate() checks. Only a
               // read-only verification retry (re-run of this recovery) is
               // offered — never another POST.
-              state.uncertainBody = state.lastPlanBody;
+              state.uncertainBody = submittedBody;
               el.btnCreate.disabled = true;
               errorBanner(
                 "Hasil pembuatan tidak pasti — gagal memverifikasi apakah tangga sudah tersimpan. " +
