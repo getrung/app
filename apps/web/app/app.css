@@ -1,0 +1,892 @@
+/* ==========================================================================
+   Rung app — shared styles for the 4 screens (home, ladder, checkin, family).
+   Same design system as the landing page ("Vault Green"): deep emerald,
+   warm cream, thin gold for key numbers and the primary button only.
+   Mobile: fixed bottom nav with 4 tabs. Desktop (>= 900px): left sidebar.
+   ========================================================================== */
+
+:root {
+  --green-900: #0e3b2e;
+  --green-700: #1f6f54;
+  --green-600: #2a8a68;
+  --cream: #f5ede3;
+  --surface: #f6fbf7;
+  --surface-2: #eef4ee;
+  --gold: #c9a86a;
+  --gold-strong: #b7964f;
+  /* Gold for TEXT on light surfaces: deeper tone that passes WCAG AA.
+     Thin #C9A86A gold is reserved for the primary button, key numbers on
+     dark backgrounds and decorative accents — never small text on cream. */
+  --gold-text: #82641f;
+  --ink: #14241d;
+  --ink-soft: #46615a;
+  --danger: #8f3b2e;
+  --danger-bg: #f7e8e4;
+  --ok: #1f6f54;
+  --ok-bg: #e4f1e9;
+  --warn: #82641f;
+  --warn-bg: #f5eddb;
+  --line: #d8e3da;
+  --line-strong: #c2d2c5;
+  --shadow-sm: 0 1px 2px rgba(14, 59, 46, 0.06);
+  --shadow-md: 0 10px 30px -12px rgba(14, 59, 46, 0.18);
+  --radius: 14px;
+  --radius-lg: 22px;
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+  --serif: "Fraunces", "Iowan Old Style", "Georgia", "Times New Roman", serif;
+  --sidebar-w: 248px;
+  --nav-h: 62px;
+}
+
+*,
+*::before {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--cream);
+  line-height: 1.55;
+  font-size: 16px;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--serif);
+  color: var(--green-900);
+  line-height: 1.2;
+  margin: 0 0 0.4em;
+}
+
+h1 {
+  font-size: clamp(1.6rem, 3.5vw, 2.1rem);
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+p {
+  margin: 0 0 1em;
+}
+
+a {
+  color: var(--green-700);
+}
+
+code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background: var(--surface-2);
+  border-radius: 6px;
+  padding: 0.1em 0.35em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--gold-strong);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   Shell layout: sidebar on desktop, bottom nav on mobile.
+   -------------------------------------------------------------------------- */
+
+.app-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: clamp(16px, 4vw, 36px) clamp(16px, 4vw, 40px);
+  /* keep content clear of the fixed bottom nav on mobile */
+  padding-bottom: calc(var(--nav-h) + 28px);
+}
+
+.sidebar {
+  display: none;
+}
+
+.bottom-nav {
+  position: fixed;
+  inset: auto 0 0 0;
+  height: var(--nav-h);
+  background: var(--green-900);
+  display: flex;
+  align-items: stretch;
+  z-index: 30;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.bottom-nav a {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: #cfe0d6;
+  text-decoration: none;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border-top: 2px solid transparent;
+  padding-top: 2px;
+}
+
+.bottom-nav a svg {
+  width: 20px;
+  height: 20px;
+}
+
+.bottom-nav a.active {
+  color: var(--gold);
+  border-top-color: var(--gold);
+}
+
+/* Mobile API-settings entry point: a small gear at the end of the bottom
+   nav. The sidebar (which holds the same settings on desktop) is hidden
+   below 900px, so this is the only way a phone user can reach them. */
+.settings-fab {
+  flex: 0 0 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 0;
+  border-top: 2px solid transparent;
+  color: #cfe0d6;
+  cursor: pointer;
+  min-width: 44px; /* tap target */
+}
+
+.settings-fab:hover {
+  color: #fff;
+}
+
+/* Settings sheet (mobile): dimmed backdrop + one card. */
+.settings-sheet {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 59, 46, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 50;
+  padding: 16px;
+}
+
+.settings-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  padding: 22px 20px;
+  width: min(94vw, 420px);
+  /* Short viewports: the card must never clip its own save button. */
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.settings-card h2 {
+  margin-top: 0;
+}
+
+@media (min-width: 900px) {
+  /* Desktop already exposes settings in the sidebar; keep the sheet
+     available anyway (centered modal) for parity. */
+  .settings-sheet {
+    align-items: center;
+  }
+}
+
+@media (min-width: 900px) {
+  .app-shell {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+    background: var(--green-900);
+    color: #cfe0d6;
+    padding: 22px 14px;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+  }
+
+  .main {
+    padding-bottom: clamp(24px, 5vw, 48px);
+  }
+
+  .bottom-nav {
+    display: none;
+  }
+}
+
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 18px;
+  color: #fff;
+  text-decoration: none;
+}
+
+.side-brand .logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #0a2c22;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.side-brand strong {
+  font-family: var(--serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.side-nav a {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: #cfe0d6;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.side-nav a svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.side-nav a:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+
+.side-nav a.active {
+  background: rgba(201, 168, 106, 0.16);
+  /* Brighter than --gold: on the gold-tinted overlay the plain gold lands
+     at 4.23:1, just under AA 4.5 for this text size. */
+  color: #d9bc84;
+}
+
+.side-foot {
+  margin-top: auto;
+  padding: 12px 8px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 0.78rem;
+  color: #9db8ab;
+}
+
+.side-foot .api-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+}
+
+.side-foot .api-row:hover {
+  color: #fff;
+}
+
+.side-foot .api-row svg {
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #7c9a8d;
+  flex-shrink: 0;
+}
+
+.dot.ok {
+  background: #5fc48e;
+}
+
+.dot.bad {
+  background: #e08d7c;
+}
+
+/* --------------------------------------------------------------------------
+   Page head + cards + grid.
+   -------------------------------------------------------------------------- */
+
+.page-head {
+  margin-bottom: 22px;
+}
+
+.page-head .lede {
+  color: var(--ink-soft);
+  max-width: 62ch;
+  margin: 0;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+}
+
+@media (min-width: 720px) {
+  .grid-2 {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+}
+
+/* display:grid/inline-flex above would override the browser's default
+   [hidden] styling; keep [hidden] meaningful everywhere. */
+[hidden] {
+  display: none !important;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 20px;
+  margin: 0 0 18px;
+}
+
+.card > h2:first-child,
+.card > .card-head {
+  margin-top: 0;
+}
+
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.card-head h2 {
+  margin: 0;
+}
+
+.card-head .muted {
+  margin: 0;
+}
+
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.stat .value {
+  font-family: var(--serif);
+  font-size: 1.7rem;
+  font-weight: 600;
+  color: var(--green-900);
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.stat .value .unit {
+  font-family: var(--font);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.stat .label {
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  margin-top: 2px;
+}
+
+.muted {
+  color: var(--ink-soft);
+}
+
+.small {
+  font-size: 0.86rem;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   Buttons.
+   -------------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 20px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-primary {
+  background: var(--gold);
+  color: var(--green-900);
+}
+
+.btn-primary:hover {
+  background: var(--gold-strong);
+}
+
+.btn-secondary {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--green-900);
+}
+
+.btn-secondary:hover {
+  border-color: var(--green-700);
+}
+
+.btn-dark {
+  background: var(--green-700);
+  color: #fff;
+}
+
+.btn-dark:hover {
+  background: var(--green-900);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-sm {
+  padding: 7px 14px;
+  font-size: 0.88rem;
+}
+
+/* --------------------------------------------------------------------------
+   Forms.
+   -------------------------------------------------------------------------- */
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .form-grid.cols-2 {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.field label {
+  display: block;
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin-bottom: 5px;
+  color: var(--green-900);
+}
+
+.field .hint {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  margin-top: 4px;
+}
+
+.input,
+select.input,
+textarea.input {
+  width: 100%;
+  padding: 10px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  color: var(--ink);
+}
+
+.input:focus {
+  outline: 3px solid var(--gold-strong);
+  outline-offset: 1px;
+  border-color: var(--green-700);
+}
+
+/* --------------------------------------------------------------------------
+   Pills (status) and banners.
+   -------------------------------------------------------------------------- */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.pill-info {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.pill-ok {
+  background: var(--green-900);
+  color: var(--gold);
+}
+
+.pill-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.pill-lost {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.pill-muted {
+  background: var(--surface-2);
+  color: var(--ink-soft);
+}
+
+/* Simulator label: thin gold outline, always visible when data is simulated */
+.pill-sim {
+  background: transparent;
+  color: var(--gold-text);
+  border: 1px solid var(--gold-strong);
+}
+
+.banner {
+  border-radius: var(--radius);
+  padding: 13px 16px;
+  margin: 0 0 18px;
+  font-size: 0.94rem;
+  border: 1px solid transparent;
+}
+
+.banner p {
+  margin: 0;
+}
+
+.banner-info {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: #c4ddd0;
+}
+
+.banner-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: #e3d3ac;
+}
+
+.banner-error {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: #e2c4bc;
+}
+
+.banner a {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   Tables.
+   -------------------------------------------------------------------------- */
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.93rem;
+}
+
+th {
+  text-align: left;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  font-weight: 700;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+
+td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+tr:last-child td {
+  border-bottom: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Rung ladder visual: one row per rung, climb order top or bottom.
+   -------------------------------------------------------------------------- */
+
+.rung {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 13px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rung:last-child {
+  border-bottom: 0;
+}
+
+.rung .idx {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  color: var(--ink-soft);
+  flex-shrink: 0;
+}
+
+.rung.done .idx {
+  border-color: var(--green-700);
+  background: var(--green-700);
+  color: #fff;
+}
+
+.rung.lost .idx {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.rung .grow {
+  flex: 1;
+  min-width: 140px;
+}
+
+.rung .amt {
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: 1.05rem;
+  color: var(--green-900);
+}
+
+/* --------------------------------------------------------------------------
+   Loading, empty, toasts.
+   -------------------------------------------------------------------------- */
+
+.loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-soft);
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid var(--line-strong);
+  border-top-color: var(--green-700);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+    border-top-color: var(--line-strong);
+  }
+}
+
+.empty {
+  text-align: center;
+  padding: 34px 16px;
+  color: var(--ink-soft);
+}
+
+.empty strong {
+  display: block;
+  font-family: var(--serif);
+  font-size: 1.15rem;
+  color: var(--green-900);
+  margin-bottom: 4px;
+}
+
+.toast-wrap {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--nav-h) + 14px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 60;
+  width: min(92vw, 420px);
+}
+
+@media (min-width: 900px) {
+  .toast-wrap {
+    bottom: 22px;
+  }
+}
+
+.toast {
+  background: var(--green-900);
+  color: #fff;
+  border-radius: 12px;
+  padding: 11px 16px;
+  box-shadow: var(--shadow-md);
+  font-size: 0.92rem;
+  animation: rise 0.2s ease;
+}
+
+.toast.error {
+  background: var(--danger);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Utility.
+   -------------------------------------------------------------------------- */
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.row-between {
+  justify-content: space-between;
+}
+
+.mt-0 {
+  margin-top: 0;
+}
+
+.mb-0 {
+  margin-bottom: 0;
+}
+
+.divider {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 16px 0;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  font-size: 0.94rem;
+}
+
+.kv dt {
+  color: var(--ink-soft);
+}
+
+.kv dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.section-title {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+  font-weight: 700;
+  margin: 0 0 10px;
+}

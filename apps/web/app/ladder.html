@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tangga — Rung</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-page="ladder">
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+
+    <div id="sim-slot"></div>
+
+    <div class="page-head">
+      <h1>Tangga</h1>
+      <p class="lede">Susun tabungan yang turun anak tangga demi anak tangga:
+      satu anak tangga dibuka pada waktunya, dan keluarga menerima sisanya
+      yang tidak sempat diambil.</p>
+    </div>
+
+    <div id="error-slot"></div>
+
+    <!-- ================= A. Buat tangga baru ================= -->
+    <section class="card" id="create-card">
+      <div class="card-head">
+        <h2>Buat tangga baru</h2>
+        <p class="muted small">Hitung dulu, baru pasang.</p>
+      </div>
+
+      <form id="create-form" novalidate>
+        <div class="form-grid cols-2">
+          <div class="field">
+            <label for="f-owner">Nama / alamat pemilik</label>
+            <input class="input" id="f-owner" type="text" required
+                   placeholder="mis. budi" autocomplete="off">
+            <div class="hint">Orang yang menabung.</div>
+          </div>
+          <div class="field">
+            <label for="f-heir">Nama / alamat keluarga penerima</label>
+            <input class="input" id="f-heir" type="text" required
+                   placeholder="mis. siti" autocomplete="off">
+            <div class="hint">Orang yang menerima sisanya.</div>
+          </div>
+
+          <div class="field">
+            <label for="f-start">Mulai menabung pada tinggi blok</label>
+            <input class="input mono" id="f-start" type="number" min="0" step="1" required>
+            <div class="hint">Posisi awal di rantai. Isi <strong>0</strong> untuk mulai dari sekarang.</div>
+          </div>
+          <div class="field">
+            <label for="f-silence">Lama diam awal (hari)</label>
+            <input class="input mono" id="f-silence" type="number" min="1" step="1" required>
+            <div class="hint">Jeda sebelum anak tangga pertama dibuka. Minimal 1 hari.</div>
+          </div>
+
+          <div class="field">
+            <label for="f-period">Jarak antar anak tangga (hari)</label>
+            <input class="input mono" id="f-period" type="number" min="1" step="1" required>
+            <div class="hint">Selang waktu antara anak tangga yang satu dan yang berikutnya. Minimal 1 hari.</div>
+          </div>
+          <div class="field">
+            <label for="f-count">Jumlah anak tangga</label>
+            <input class="input mono" id="f-count" type="number" min="1" max="1024" step="1" required>
+            <div class="hint">Antara 1 dan 1024 anak tangga.</div>
+          </div>
+
+          <div class="field">
+            <label for="f-total">Total ditabung (NOID)</label>
+            <input class="input mono" id="f-total" type="number" min="0" step="any" required>
+            <div class="hint" id="total-hint">Akan dibagi rata ke setiap anak tangga.</div>
+          </div>
+          <div class="field">
+            <label for="f-fee">Batas ongkos per pencairan (microNOID)</label>
+            <input class="input mono" id="f-fee" type="number" min="5800" step="1" required value="5800">
+            <div class="hint">Minimal 5.800 microNOID per anak tangga yang dibuka.</div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:16px">
+          <button type="submit" class="btn btn-dark" id="btn-plan">Hitung rencana</button>
+          <button type="button" class="btn btn-primary" id="btn-create" disabled>Buat tangga</button>
+          <span class="loading small" id="create-loading" hidden>
+            <span class="spinner" aria-hidden="true"></span> <span id="create-loading-text">Menghitung…</span>
+          </span>
+        </div>
+      </form>
+
+      <div id="plan-result"></div>
+      <div id="create-msg"></div>
+    </section>
+
+    <!-- ================= B. Daftar tangga ================= -->
+    <section class="card" id="list-card">
+      <div class="card-head">
+        <h2>Daftar tangga</h2>
+        <p class="muted small" id="list-sub"></p>
+      </div>
+      <div id="list-body">
+        <div class="loading"><span class="spinner" aria-hidden="true"></span> Memuat daftar tangga…</div>
+      </div>
+    </section>
+
+    <!-- ================= Detail ================= -->
+    <section class="card" id="detail-card" hidden>
+      <div class="card-head">
+        <h2 id="detail-title">Detail tangga</h2>
+        <button type="button" class="btn btn-sm btn-secondary" id="detail-close">Tutup</button>
+      </div>
+      <div id="detail-body"></div>
+    </section>
+
+  </main>
+</div>
+<nav class="bottom-nav" id="bottomnav" aria-label="Navigasi utama"></nav>
+<script src="app.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var B = Rung.BLOCKS_PER_NOMINAL_DAY; // 2880 blok = 1 hari nominal
+
+  var el = {
+    simSlot: document.getElementById("sim-slot"),
+    errorSlot: document.getElementById("error-slot"),
+    form: document.getElementById("create-form"),
+    btnPlan: document.getElementById("btn-plan"),
+    btnCreate: document.getElementById("btn-create"),
+    createLoading: document.getElementById("create-loading"),
+    createLoadingText: document.getElementById("create-loading-text"),
+    planResult: document.getElementById("plan-result"),
+    createMsg: document.getElementById("create-msg"),
+    listBody: document.getElementById("list-body"),
+    listSub: document.getElementById("list-sub"),
+    detailCard: document.getElementById("detail-card"),
+    detailTitle: document.getElementById("detail-title"),
+    detailBody: document.getElementById("detail-body"),
+    detailClose: document.getElementById("detail-close"),
+    fields: {
+      owner: document.getElementById("f-owner"),
+      heir: document.getElementById("f-heir"),
+      start: document.getElementById("f-start"),
+      silence: document.getElementById("f-silence"),
+      period: document.getElementById("f-period"),
+      count: document.getElementById("f-count"),
+      total: document.getElementById("f-total"),
+      fee: document.getElementById("f-fee"),
+    },
+    totalHint: document.getElementById("total-hint"),
+    heightInput: null, // created below, re-created on each list render
+  };
+
+  var state = {
+    sim: false,        // simulator mode (API unreachable)
+    lastPlan: null,    // successful /ladder/plan response, gates "Buat tangga"
+    lastPlanBody: null,
+    creating: false,
+    detailId: null,
+    detailSeq: 0,      // monotonically rising; only the latest detail renders
+    planSeq: 0,        // rising per form edit; stale plan responses never apply
+  };
+
+  // ------------------------------------------------------------------
+  // Small helpers.
+  // ------------------------------------------------------------------
+  function fmt(n) { return new Intl.NumberFormat("id-ID").format(n); }
+  function num(v) { return Number(v) || 0; }
+  function showLoading(node, text) {
+    node.hidden = false;
+    node.querySelector("span:last-child").textContent = text;
+  }
+  function hideLoading(node) { node.hidden = true; }
+  function setError(html) { el.errorSlot.innerHTML = html; }
+
+  function errorBanner(msg, retryFn) {
+    setError(
+      '<div class="banner banner-error" role="alert"><div class="row row-between">' +
+      "<p>" + Rung.esc(msg) + "</p>" +
+      (retryFn ? '<button type="button" class="btn btn-sm btn-secondary" id="retry-btn">Coba lagi</button>' : "") +
+      "</div></div>"
+    );
+    var btn = document.getElementById("retry-btn");
+    if (btn && retryFn) btn.addEventListener("click", retryFn);
+  }
+
+  function fieldError(id, msg) {
+    var f = el.fields[id];
+    if (!f) return;
+    f.setAttribute("aria-invalid", "true");
+    var hint = f.parentElement.querySelector(".hint");
+    if (hint) {
+      if (!hint.dataset.orig) hint.dataset.orig = hint.innerHTML;
+      hint.innerHTML = '<span style="color:var(--danger)">' + Rung.esc(msg) + "</span>";
+    }
+  }
+  function clearFieldErrors() {
+    Object.keys(el.fields).forEach(function (k) {
+      var f = el.fields[k];
+      f.removeAttribute("aria-invalid");
+      var hint = f.parentElement.querySelector(".hint");
+      if (hint && hint.dataset.orig) {
+        hint.innerHTML = hint.dataset.orig;
+        delete hint.dataset.orig;
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Collect + validate the create form client-side (family wording).
+  // Returns the /ladder/plan body or null.
+  // ------------------------------------------------------------------
+  function readForm() {
+    clearFieldErrors();
+    var v = {
+      owner: el.fields.owner.value.trim(),
+      heir: el.fields.heir.value.trim(),
+      start: el.fields.start.value.trim(),
+      silence: el.fields.silence.value.trim(),
+      period: el.fields.period.value.trim(),
+      count: el.fields.count.value.trim(),
+      total: el.fields.total.value.trim(),
+      fee: el.fields.fee.value.trim(),
+    };
+    var bad = [];
+    function need(k, cond, msg) { if (!cond) { bad.push(k); fieldError(k, msg); } }
+
+    need("owner", v.owner.length > 0, "Isi nama atau alamat pemilik.");
+    need("heir", v.heir.length > 0, "Isi nama atau alamat keluarga penerima.");
+    need("owner", v.owner !== v.heir || !v.owner, "Pemilik dan penerima harus berbeda.");
+    need("heir", v.heir !== v.owner || !v.heir, "Pemilik dan penerima harus berbeda.");
+
+    var start = Number(v.start);
+    need("start", v.start !== "" && Number.isInteger(start) && start >= 0,
+      "Tinggi blok mulai harus angka bulat 0 atau lebih.");
+
+    var silenceDays = Number(v.silence);
+    need("silence", v.silence !== "" && Number.isInteger(silenceDays) && silenceDays >= 1,
+      "Lama diam awal minimal 1 hari.");
+    need("silence", silenceDays <= 365, "Lama diam awal maksimal 365 hari.");
+
+    var periodDays = Number(v.period);
+    need("period", v.period !== "" && Number.isInteger(periodDays) && periodDays >= 1,
+      "Jarak antar anak tangga minimal 1 hari.");
+    need("period", periodDays <= 30, "Jarak antar anak tangga maksimal 30 hari.");
+
+    var count = Number(v.count);
+    need("count", v.count !== "" && Number.isInteger(count) && count >= 1 && count <= 1024,
+      "Jumlah anak tangga harus angka bulat 1 sampai 1024.");
+
+    var total = Number(v.total);
+    need("total", v.total !== "" && isFinite(total) && total > 0, "Isi total yang ingin ditabung (NOID).");
+    if (isFinite(total) && total > 0 && Number.isInteger(count) && count >= 1) {
+      var perRungMicro = Math.floor(total * 1000000 / count);
+      need("total", perRungMicro >= 1000,
+        "Terlalu kecil — setiap anak tangga butuh minimal 1.000 microNOID (0,001 NOID).");
+      need("total", total * 1000000 <= 1e12, "Maksimal 1.000.000 NOID.");
+    }
+
+    var fee = Number(v.fee);
+    need("fee", v.fee !== "" && Number.isInteger(fee) && fee >= 5800,
+      "Batas ongkos minimal 5.800 microNOID.");
+
+    if (bad.length) {
+      Rung.toast("Ada isian yang perlu diperbaiki.", "error");
+      return null;
+    }
+
+    return {
+      owner: v.owner,
+      heir: v.heir,
+      startHeight: start,
+      silenceBlocks: Math.round(silenceDays * B),
+      periodBlocks: Math.round(periodDays * B),
+      rungCount: count,
+      totalAmountMicroNoid: Math.round(total * 1000000),
+      maxFeeMicroNoid: fee,
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // Render the plan preview.
+  // ------------------------------------------------------------------
+  function renderPlan(p) {
+    var terms = p.terms || [];
+    var fees = p.fees || {};
+    var sum = p.summary || {};
+    var par = p.params || {};
+
+    var rows = terms.map(function (t) {
+      return (
+        '<div class="rung">' +
+        '<span class="idx">' + t.index + "</span>" +
+        '<div class="grow"><strong>Anak tangga ' + t.index + "</strong>" +
+        '<div class="small muted mono">berlaku sampai blok ' + fmt(t.expiryHeight) +
+        " · " + Rung.blocksLabel(Math.max(0, t.expiryHeight - num(par.startHeight))) + "</div></div>" +
+        '<span class="amt">' + Rung.amount(t.amountMicroNoid) + "</span>" +
+        "</div>"
+      );
+    }).join("");
+
+    el.planResult.innerHTML =
+      '<hr class="divider">' +
+      '<div class="banner banner-info" role="note"><p><strong>Perkiraan rencana</strong> — ' +
+      "angka ongkos di bawah adalah perkiraan, bukan angka pasti.</p></div>" +
+      '<div class="grid-3">' +
+      '<div class="stat"><div class="value"><span>' + fmt(sum.rungCount) + '</span><span class="unit">anak tangga</span></div><div class="label">Jumlah anak tangga</div></div>' +
+      '<div class="stat"><div class="value"><span>' + Rung.noid(sum.perRungAmountMicroNoid) + '</span><span class="unit">NOID</span></div><div class="label">Per anak tangga</div></div>' +
+      '<div class="stat"><div class="value"><span>' + fmt(sum.nominalDaysToLastExpiry) + '</span><span class="unit">hari</span></div><div class="label">Sampai batas waktu anak tangga terakhir</div></div>' +
+      "</div>" +
+      '<h3 style="margin-top:18px">Rincian anak tangga</h3>' +
+      '<div class="section-title">Dari anak tangga pertama ke terakhir</div>' +
+      rows +
+      '<h3 style="margin-top:18px">Perkiraan ongkos</h3>' +
+      '<dl class="kv">' +
+      "<dt>Pasang tangga sekali</dt><dd>" + Rung.amount(fees.fundingTxMicroNoid) + "</dd>" +
+      "<dt>Buka satu anak tangga</dt><dd>" + Rung.amount(fees.closeOneRungMicroNoid) + "</dd>" +
+      "<dt>Buka semua sekaligus</dt><dd>" + Rung.amount(fees.fullCheckinMicroNoid) + "</dd>" +
+      "</dl>" +
+      '<p class="small muted" style="margin:8px 0 0">Perkiraan, bukan angka pasti. ' +
+      "Anak tangga pertama jatuh tempo pada tinggi blok " + fmt(sum.firstExpiryHeight) +
+      ", yang terakhir pada " + fmt(sum.lastExpiryHeight) + ".</p>";
+  }
+
+  // ------------------------------------------------------------------
+  // "Hitung rencana".
+  // ------------------------------------------------------------------
+  function doPlan() {
+    var body = readForm();
+    if (!body) return;
+    el.btnPlan.disabled = true;
+    el.btnCreate.disabled = true;
+    showLoading(el.createLoading, "Menghitung rencana…");
+    el.planResult.innerHTML = "";
+    el.createMsg.innerHTML = "";
+
+    function done() {
+      el.btnPlan.disabled = false;
+      hideLoading(el.createLoading);
+    }
+
+    if (state.sim) {
+      // Simulator: compute a preview locally so the family can see the shape,
+      // but never pretend a ladder was created.
+      var per = Math.floor(num(body.totalAmountMicroNoid) / num(body.rungCount));
+      var terms = [];
+      for (var i = 0; i < body.rungCount; i++) {
+        terms.push({
+          index: i,
+          expiryHeight: body.startHeight + body.silenceBlocks + i * body.periodBlocks,
+          amountMicroNoid: per,
+          maxFeeMicroNoid: body.maxFeeMicroNoid,
+        });
+      }
+      state.lastPlan = {
+        params: body, terms: terms,
+        fees: {
+          fundingTxMicroNoid: 18600,
+          closeOneRungMicroNoid: body.maxFeeMicroNoid,
+          fullCheckinMicroNoid: body.maxFeeMicroNoid * body.rungCount + 18600,
+        },
+        summary: {
+          rungCount: body.rungCount, perRungAmountMicroNoid: per,
+          firstExpiryHeight: terms[0].expiryHeight,
+          lastExpiryHeight: terms[terms.length - 1].expiryHeight,
+          nominalDaysToLastExpiry: Math.round(
+            (terms[terms.length - 1].expiryHeight - body.startHeight) / B),
+        },
+      };
+      state.lastPlanBody = body;
+      renderPlan(state.lastPlan);
+      el.btnCreate.disabled = true;
+      el.createMsg.innerHTML =
+        '<div class="banner banner-warn" role="note" style="margin-top:14px"><p>' +
+        "Anda sedang melihat data simulator. Membuat tangga sungguhan butuh koneksi " +
+        "ke API Rung — pasang alamat API lewat pengaturan di sidebar, lalu coba lagi.</p></div>";
+      done();
+      return;
+    }
+
+    state.planSeq += 1;
+    var seq = state.planSeq;
+    Rung.post("/ladder/plan", body).then(function (p) {
+      // A stale result must also release the loading state: the form was
+      // edited mid-request, so this answer belongs to an older plan.
+      if (seq !== state.planSeq) { done(); return; }
+      state.lastPlan = p;
+      state.lastPlanBody = body;
+      renderPlan(p);
+      el.btnCreate.disabled = false;
+      el.createMsg.innerHTML = "";
+      done();
+    }).catch(function (e) {
+      if (seq !== state.planSeq) { done(); return; }
+      state.lastPlan = null;
+      state.lastPlanBody = null;
+      el.planResult.innerHTML =
+        '<div class="banner banner-error" role="alert" style="margin-top:14px"><p>' +
+        Rung.esc(Rung.errText(e)) + "</p></div>";
+      done();
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // "Buat tangga".
+  // ------------------------------------------------------------------
+  function doCreate() {
+    if (!state.lastPlan || state.creating) return;
+    // The plan was computed for exactly the form values captured at "Hitung
+    // rencana" time; creation in another mode (e.g. the simulator banner is
+    // now showing) must never happen from a stale or off-mode plan.
+    if (state.sim) {
+      el.btnCreate.disabled = true;
+      el.createMsg.innerHTML =
+        '<div class="banner banner-warn" role="note"><p>' +
+        "Anda sedang melihat data simulator. Membuat tangga sungguhan butuh koneksi " +
+        "ke API Rung — pasang alamat API lewat pengaturan di sidebar, lalu coba lagi.</p></div>";
+      return;
+    }
+    state.creating = true;
+    el.btnCreate.disabled = true;
+    el.btnPlan.disabled = true;
+    showLoading(el.createLoading, "Memasang tangga…");
+    el.createMsg.innerHTML = "";
+
+    Rung.post("/ladders", state.lastPlanBody).then(function (created) {
+      state.creating = false;
+      hideLoading(el.createLoading);
+      el.btnPlan.disabled = false;
+      el.btnCreate.disabled = true; // until a new plan is computed
+      Rung.toast("Tangga berhasil dibuat: " + created.id, "ok");
+      el.createMsg.innerHTML =
+        '<div class="banner banner-info" role="status" style="margin-top:14px"><p><strong>Tangga terpasang.</strong> ' +
+        "Kode tangga: <code>" + Rung.esc(created.id) + "</code></p></div>";
+      state.lastPlan = null;
+      state.lastPlanBody = null;
+      // The ladder IS created at this point; a failed list refresh must not
+      // read as a failed creation. Still open the new ladder's detail.
+      loadList(true).catch(function () { /* list stays as-is; detail still opens */ })
+        .then(function () { openDetail(created.id, false); });
+    }).catch(function (e) {
+      state.creating = false;
+      hideLoading(el.createLoading);
+      el.btnPlan.disabled = false;
+      // Retry only makes sense when the plan is still the one on screen: a
+      // form edit while the request ran has already invalidated it.
+      if (state.lastPlan) el.btnCreate.disabled = false;
+      errorBanner(Rung.errText(e) + " — rencana masih tersimpan, coba pasang lagi.", null);
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Daftar tangga.
+  // ------------------------------------------------------------------
+  function renderList(ladders) {
+    if (!ladders.length) {
+      el.listSub.textContent = "";
+      el.heightInput = null;
+      el.listBody.innerHTML =
+        '<div class="empty"><strong>Belum ada tangga</strong>' +
+        "<p>Susun tangga pertama lewat formulir di atas.</p>" +
+        '<p><a class="btn btn-primary" href="#create-card">Ke formulir</a></p></div>';
+      return;
+    }
+    el.listSub.textContent = ladders.length + " tangga terdaftar";
+    var rows = ladders.map(function (l) {
+      return (
+        "<tr>" +
+        '<td class="mono"><code>' + Rung.esc(shortId(l.id)) + "</code></td>" +
+        "<td>" + Rung.esc(l.owner) + "</td>" +
+        "<td>" + Rung.esc(l.heir) + "</td>" +
+        '<td class="mono">' + fmt(l.rungCount) + "</td>" +
+        '<td class="mono">' + Rung.esc(Rung.dateMs(l.createdAtMs)) + "</td>" +
+        '<td><button type="button" class="btn btn-sm btn-secondary" data-open="' +
+        Rung.esc(l.id) + '">Lihat</button></td>' +
+        "</tr>"
+      );
+    }).join("");
+    el.listBody.innerHTML =
+      '<div class="table-wrap"><table>' +
+      "<thead><tr><th>Kode</th><th>Pemilik</th><th>Keluarga</th>" +
+      "<th>Anak tangga</th><th>Dibuat</th><th></th></tr></thead>" +
+      "<tbody>" + rows + "</tbody></table></div>";
+    el.heightRow = document.createElement("div");
+    el.heightRow.className = "row";
+    el.heightRow.style.marginTop = "12px";
+    el.heightRow.innerHTML =
+      '<label class="small" for="height-input">Lihat keadaan pada tinggi blok</label>' +
+      '<input class="input mono" id="height-input" type="number" min="0" step="1" style="max-width:160px">' +
+      '<button type="button" class="btn btn-sm btn-dark" id="height-btn">Periksa</button>' +
+      '<span class="small muted">Kosongkan untuk melihat tanpa posisi waktu.</span>';
+    el.listBody.appendChild(el.heightRow);
+    el.heightInput = document.getElementById("height-input");
+    document.getElementById("height-btn").addEventListener("click", function () {
+      if (state.detailId) openDetail(state.detailId, false);
+    });
+
+    Array.prototype.forEach.call(el.listBody.querySelectorAll("[data-open]"), function (b) {
+      b.addEventListener("click", function () {
+        openDetail(b.getAttribute("data-open"), true);
+      });
+    });
+  }
+
+  function shortId(id) {
+    var s = String(id || "");
+    return s.length > 18 ? s.slice(0, 15) + "…" : s;
+  }
+
+  function loadList(suppressSim) {
+    el.listBody.innerHTML =
+      '<div class="loading"><span class="spinner" aria-hidden="true"></span> Memuat daftar tangga…</div>';
+    if (state.sim) {
+      renderList(Rung.SIM.ladders.map(function (l) {
+        return { id: l.id, owner: l.owner, heir: l.heir, rungCount: l.rungCount, createdAtMs: l.createdAtMs };
+      }));
+      return Promise.resolve();
+    }
+    return Rung.get("/ladders").then(function (res) {
+      // The list request can outlive a simulator transition (the first boot
+      // fetch racing the user); a late real response must not overwrite the
+      // example data the screen is now showing.
+      if (state.sim) return;
+      renderList((res && res.ladders) || []);
+    }).catch(function (e) {
+      if (state.sim) return;
+      if (e && (e.code === "NETWORK" || e.code === "TIMEOUT")) {
+        // A network blip during a refresh that follows a real creation must
+        // not flip the whole screen to simulator mode: the ladder exists.
+        if (suppressSim) {
+          el.listBody.innerHTML =
+            '<div class="empty"><strong>Daftar tidak bisa dimuat</strong>' +
+            "<p>Tangga Anda sudah tersimpan. Periksa koneksi, lalu coba lagi.</p></div>";
+          return;
+        }
+        enterSim();
+        return;
+      }
+      el.listBody.innerHTML =
+        '<div class="empty"><strong>Tidak bisa memuat daftar</strong>' +
+        "<p>Periksa koneksi ke API Rung, lalu coba lagi.</p></div>";
+      throw e;
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Detail.
+  // ------------------------------------------------------------------
+  function renderDetail(d, heightGiven) {
+    var p = d.params || {};
+    var st = d.status;
+    var rows = (d.rungs || []).map(function (r) {
+      var cls = "rung";
+      if (heightGiven && st) {
+        if (r.status === "closed-by-owner") cls += " done";
+        else if (r.status === "funded" && num(st.height) >= num(r.expiryHeight)) cls += " lost";
+      }
+      return (
+        '<div class="' + cls + '">' +
+        '<span class="idx">' + r.index + "</span>" +
+        '<div class="grow"><strong>' + Rung.pill(r.status) + "</strong>" +
+        '<div class="small muted mono">berlaku sampai blok ' + fmt(r.expiryHeight) +
+        (r.closedAtHeight != null ? " · ditutup pada " + fmt(r.closedAtHeight) : "") + "</div></div>" +
+        '<span class="amt">' + Rung.amount(r.amountMicroNoid) + "</span>" +
+        "</div>"
+      );
+    }).join("");
+
+    var html =
+      simNoteHtml() +
+      '<dl class="kv">' +
+      "<dt>Pemilik</dt><dd>" + Rung.esc(d.owner) + "</dd>" +
+      "<dt>Keluarga penerima</dt><dd>" + Rung.esc(d.heir) + "</dd>" +
+      "<dt>Total ditabung</dt><dd>" + Rung.amount(p.totalAmountMicroNoid) + "</dd>" +
+      "<dt>Jumlah anak tangga</dt><dd>" + fmt(p.rungCount) + "</dd>" +
+      "<dt>Lama diam awal</dt><dd>" + Rung.blocksLabel(p.silenceBlocks) + "</dd>" +
+      "<dt>Jarak antar anak tangga</dt><dd>" + Rung.blocksLabel(p.periodBlocks) + "</dd>" +
+      "<dt>Mulai menabung</dt><dd>" + fmt(p.startHeight) + "</dd>" +
+      "<dt>Batas ongkos per pencairan</dt><dd>" + Rung.amount(p.maxFeeMicroNoid) + "</dd>" +
+      "<dt>Dibuat</dt><dd>" + Rung.esc(Rung.dateMs(d.createdAtMs)) + "</dd>" +
+      "</dl>";
+
+    if (heightGiven && st) {
+      html +=
+        '<hr class="divider"><div class="section-title">Keadaan pada tinggi blok ' + fmt(st.height) + "</div>" +
+        '<div class="grid-3">' +
+        '<div class="stat"><div class="value"><span>' + fmt(st.collectableCount) + '</span><span class="unit">anak tangga</span></div><div class="label">Bisa diambil pemilik — ' + Rung.amount(st.collectableAmountMicroNoid) + '</div></div>' +
+        '<div class="stat"><div class="value"><span>' + fmt(st.recoverableCount) + '</span><span class="unit">anak tangga</span></div><div class="label">Bisa diterima keluarga — ' + Rung.amount(st.recoverableAmountMicroNoid) + '</div></div>' +
+        '<div class="stat"><div class="value"><span>' + fmt(st.closedByOwnerCount) + '</span><span class="unit">anak tangga</span></div><div class="label">Sudah diambil pemilik — ' + Rung.amount(st.closedByOwnerAmountMicroNoid) + '</div></div>' +
+        '<div class="stat"><div class="value"><span>' + fmt(st.closedByHeirCount) + '</span><span class="unit">anak tangga</span></div><div class="label">Sudah diterima keluarga — ' + Rung.amount(st.closedByHeirAmountMicroNoid) + '</div></div>' +
+        "</div>";
+    } else {
+      html +=
+        '<hr class="divider"><p class="small muted">Untuk melihat anak tangga mana yang sudah ' +
+        'melewati batas waktunya, isi "tinggi blok" di daftar tangga lalu tekan Periksa.</p>';
+    }
+
+    html += '<hr class="divider"><div class="section-title">Anak tangga</div>' + rows;
+    el.detailBody.innerHTML = html;
+  }
+
+  function simNoteHtml() {
+    return state.sim ? Rung.simBanner() : "";
+  }
+
+  function openDetail(id, scroll) {
+    // Requests can overlap (user clicks two "Lihat" quickly); only the
+    // newest one may render, or a slow older response overwrites the view.
+    var seq = ++state.detailSeq;
+    state.detailId = id;
+    el.detailCard.hidden = false;
+    el.detailTitle.textContent = "Detail tangga " + shortId(id);
+    el.detailBody.innerHTML =
+      '<div class="loading"><span class="spinner" aria-hidden="true"></span> Memuat detail…</div>';
+    if (scroll && el.detailCard.scrollIntoView) {
+      el.detailCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    var h = el.heightInput ? String(el.heightInput.value || "").trim() : "";
+    // Whole decimal digits only: "1e3" or "12.5" is a typo, not a height.
+    // Blank = "no height roll-up"; a NONEMPTY invalid value is an error,
+    // never silently downgraded to a no-height request.
+    var heightGiven = /^\d+$/.test(h) && Number.isSafeInteger(Number(h));
+    if (h !== "" && !heightGiven) {
+      el.detailBody.innerHTML =
+        '<div class="banner banner-error" role="alert"><p>Tinggi blok harus angka bulat 0 atau lebih.</p></div>';
+      if (el.heightInput) el.heightInput.focus();
+      return;
+    }
+    var path = "/ladders/" + encodeURIComponent(id) + (heightGiven ? "?height=" + Number(h) : "");
+
+    function finish(d) {
+      if (seq !== state.detailSeq) return; // a newer detail request took over
+      renderDetail(d, heightGiven);
+    }
+
+    if (state.sim) {
+      var sim = Rung.SIM.ladders.filter(function (l) { return l.id === id; })[0];
+      if (!sim) {
+        el.detailBody.innerHTML =
+          '<div class="empty"><strong>Tidak ditemukan di simulator</strong><p>Pilih tangga lain dari daftar.</p></div>';
+        return;
+      }
+      var st = null;
+      if (heightGiven) {
+        var H = Number(h);
+        st = { height: H, collectableCount: 0, collectableAmountMicroNoid: 0,
+               recoverableCount: 0, recoverableAmountMicroNoid: 0,
+               closedByOwnerCount: 0, closedByOwnerAmountMicroNoid: 0,
+               closedByHeirCount: 0, closedByHeirAmountMicroNoid: 0 };
+        (sim.rungs || []).forEach(function (r) {
+          if (r.status === "closed-by-owner") {
+            st.closedByOwnerCount += 1;
+            st.closedByOwnerAmountMicroNoid += num(r.amountMicroNoid);
+          } else if (r.status === "closed-by-heir") {
+            st.closedByHeirCount += 1;
+            st.closedByHeirAmountMicroNoid += num(r.amountMicroNoid);
+          } else if (r.status === "funded") {
+            if (H >= num(r.expiryHeight)) {
+              st.recoverableCount += 1;
+              st.recoverableAmountMicroNoid += num(r.amountMicroNoid);
+            } else {
+              st.collectableCount += 1;
+              st.collectableAmountMicroNoid += num(r.amountMicroNoid);
+            }
+          }
+        });
+      }
+      finish({ id: sim.id, owner: sim.owner, heir: sim.heir, createdAtMs: sim.createdAtMs,
+               params: sim.params, rungs: sim.rungs, status: st });
+      return;
+    }
+
+    Rung.get(path).then(finish).catch(function (e) {
+      if (seq !== state.detailSeq) return;
+      el.detailBody.innerHTML =
+        '<div class="banner banner-error" role="alert"><p>' + Rung.esc(Rung.errText(e)) + "</p></div>" +
+        '<button type="button" class="btn btn-sm btn-secondary" id="detail-retry">Coba lagi</button>';
+      document.getElementById("detail-retry").addEventListener("click", function () {
+        openDetail(id, false);
+      });
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Simulator mode.
+  // ------------------------------------------------------------------
+  function enterSim() {
+    if (state.sim) return;
+    // A real creation is in flight: the ladder may already exist, so the
+    // screen must not switch to example data mid-request.
+    if (state.creating) return;
+    state.sim = true;
+    // Real-data work must not survive the mode switch: a pending plan or an
+    // enabled "Buat tangga" could otherwise create a REAL ladder while the
+    // screen shows example data.
+    state.lastPlan = null;
+    state.lastPlanBody = null;
+    state.detailId = null;
+    state.detailSeq += 1; // drop any in-flight detail response
+    state.planSeq += 1; // drop any in-flight /ladder/plan response
+    el.btnCreate.disabled = true;
+    el.detailCard.hidden = true;
+    el.simSlot.innerHTML = Rung.simBanner();
+    setError("");
+    renderList(Rung.SIM.ladders.map(function (l) {
+      return { id: l.id, owner: l.owner, heir: l.heir, rungCount: l.rungCount, createdAtMs: l.createdAtMs };
+    }));
+  }
+
+  // ------------------------------------------------------------------
+  // Wire-up + boot.
+  // ------------------------------------------------------------------
+  el.form.addEventListener("submit", function (ev) { ev.preventDefault(); doPlan(); });
+  el.btnCreate.addEventListener("click", doCreate);
+  el.detailClose.addEventListener("click", function () {
+    el.detailCard.hidden = true;
+    state.detailId = null;
+  });
+
+  // Live per-rung hint on the total field.
+  el.fields.total.addEventListener("input", updateTotalHint);
+  el.fields.count.addEventListener("input", updateTotalHint);
+  // Any form edit invalidates the captured plan: "Buat tangga" must only
+  // ever create what the user actually previewed, never an older body.
+  function invalidatePlan() {
+    // Bump even with no plan yet: an in-flight /ladder/plan whose form just
+    // changed must never be applied to the new values.
+    state.planSeq += 1;
+    if (!state.lastPlan && !state.lastPlanBody) return;
+    state.lastPlan = null;
+    state.lastPlanBody = null;
+    el.btnCreate.disabled = true;
+  }
+  Object.keys(el.fields).forEach(function (k) {
+    el.fields[k].addEventListener("input", invalidatePlan);
+  });
+  function updateTotalHint() {
+    var t = Number(el.fields.total.value);
+    var c = Number(el.fields.count.value);
+    if (el.fields.total.value !== "" && isFinite(t) && t > 0 &&
+        el.fields.count.value !== "" && Number.isInteger(c) && c >= 1) {
+      el.totalHint.textContent =
+        "± " + Rung.noid(Math.floor(t * 1000000 / c)) + " NOID per anak tangga.";
+    } else {
+      el.totalHint.textContent = "Akan dibagi rata ke setiap anak tangga.";
+    }
+  }
+
+  Rung.ready().then(function (ok) {
+    var wanted = new URLSearchParams(window.location.search).get("id");
+    var he = ok === false ? Rung.healthError() : null;
+    if (he === "NETWORK" || he === "TIMEOUT") {
+      enterSim();
+      // A ?id= deep link still means something in simulator mode when the
+      // example data contains that ladder; otherwise it is just ignored.
+      if (wanted) openDetail(wanted, true);
+      return;
+    }
+    loadList().catch(function (e) {
+      errorBanner(Rung.errText(e) + " — daftar tangga gagal dimuat.", loadList);
+    });
+    var wanted = new URLSearchParams(window.location.search).get("id");
+    if (wanted) openDetail(wanted, true);
+  });
+})();
+</script>
+</body>
+</html>

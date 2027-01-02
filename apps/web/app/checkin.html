@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check-in — Rung</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-page="checkin">
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <main class="main">
+
+    <div id="sim-slot"></div>
+
+    <div class="page-head">
+      <h1>Check-in tabungan</h1>
+      <p class="lede">Lihat anak tangga mana yang bisa diambil sekarang, yang sudah
+      terlewat, dan catat yang sudah ditutup — satu per satu.</p>
+    </div>
+
+    <div id="error-slot"></div>
+
+    <!-- 1. Pilih tangga -->
+    <section class="card">
+      <div class="card-head">
+        <h2>Pilih tangga</h2>
+        <p class="muted small">Pilih tangga, isi tinggi blok sekarang, lalu susun rencana check-in.</p>
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label for="ladder-select">Tangga</label>
+          <select class="input" id="ladder-select">
+            <option value="">Memuat tangga…</option>
+          </select>
+          <div class="hint">Setiap tangga punya pemilik dan keluarga penerimanya.</div>
+        </div>
+        <div class="field">
+          <label for="height-input">Tinggi blok sekarang</label>
+          <input class="input mono" id="height-input" type="number" min="0" step="1"
+                 placeholder="mis. 5200" inputmode="numeric">
+          <div class="hint">Angka ini dihitung dari blockchain. 2880 blok &#8776; 1 hari.</div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-primary" id="plan-btn">Susun rencana check-in</button>
+        </div>
+      </div>
+      <div id="plan-loading" hidden>
+        <div class="loading"><span class="spinner" aria-hidden="true"></span> Menyusun rencana…</div>
+      </div>
+    </section>
+
+    <!-- 2. Rencana check-in -->
+    <section class="card" id="plan-card" hidden style="margin-top:18px">
+      <div class="card-head">
+        <h2>Rencana check-in</h2>
+        <p class="muted small" id="plan-sub"></p>
+      </div>
+
+      <div class="grid-3" id="plan-stats">
+        <div class="stat">
+          <div class="value"><span id="stat-collect">0</span><span class="unit">anak tangga</span></div>
+          <div class="label">Bisa diambil sekarang — <span id="stat-collect-amt" class="mono">—</span></div>
+        </div>
+        <div class="stat">
+          <div class="value"><span id="stat-lost">0</span><span class="unit">anak tangga</span></div>
+          <div class="label">Terlewat — <span id="stat-lost-amt" class="mono">—</span></div>
+        </div>
+        <div class="stat">
+          <div class="value"><span id="stat-closed">0</span><span class="unit">anak tangga</span></div>
+          <div class="label">Sudah ditutup sebelumnya — <span id="stat-closed-amt" class="mono">—</span></div>
+        </div>
+      </div>
+
+      <hr class="divider">
+
+      <div class="section-title">Anak tangga</div>
+      <div id="plan-actions"></div>
+      <p class="muted small" id="plan-note" style="margin-top:10px"></p>
+    </section>
+
+    <!-- Status tangga setelah ada penutupan -->
+    <section class="card" id="status-card" hidden style="margin-top:18px">
+      <div class="card-head">
+        <h2>Status tangga terkini</h2>
+        <p class="muted small">Ringkasan setelah penutupan terakhir.</p>
+      </div>
+      <div class="grid-3" id="status-stats">
+        <div class="stat">
+          <div class="value"><span id="st-collectable">0</span><span class="unit">anak tangga</span></div>
+          <div class="label">Masih bisa diambil — <span id="st-collectable-amt" class="mono">—</span></div>
+        </div>
+        <div class="stat">
+          <div class="value"><span id="st-recoverable">0</span><span class="unit">anak tangga</span></div>
+          <div class="label">Bisa dipungut keluarga — <span id="st-recoverable-amt" class="mono">—</span></div>
+        </div>
+        <div class="stat">
+          <div class="value"><span id="st-closed">0</span><span class="unit">anak tangga</span></div>
+          <div class="label">Sudah ditutup — <span id="st-closed-amt" class="mono">—</span></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+<nav class="bottom-nav" id="bottomnav" aria-label="Navigasi utama"></nav>
+<script src="app.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var select = document.getElementById("ladder-select");
+  var heightInput = document.getElementById("height-input");
+  var planBtn = document.getElementById("plan-btn");
+  var planLoading = document.getElementById("plan-loading");
+  var planCard = document.getElementById("plan-card");
+  var planSub = document.getElementById("plan-sub");
+  var planActions = document.getElementById("plan-actions");
+  var planNote = document.getElementById("plan-note");
+  var statusCard = document.getElementById("status-card");
+  var errorSlot = document.getElementById("error-slot");
+  var simSlot = document.getElementById("sim-slot");
+
+  var SIM_MODE = false;
+  var ladders = [];
+  var currentPlan = null;
+  var planSeq = 0; // rising counter; a stale plan response never renders
+  var recording = false; // one close request at a time
+  var busy = false;
+
+  // ------------------------------------------------------------------
+  // Error banner with retry.
+  // ------------------------------------------------------------------
+  function errorBanner(msg, extraHtml, retryFn) {
+    errorSlot.innerHTML =
+      '<div class="banner banner-error" role="alert"><div class="row row-between">' +
+      "<p>" + Rung.esc(msg) + (extraHtml || "") + "</p>" +
+      '<button type="button" class="btn btn-sm btn-secondary" id="retry-btn">Coba lagi</button>' +
+      "</div></div>";
+    var btn = document.getElementById("retry-btn");
+    // Retry repeats the operation that failed, not the whole page load.
+    if (btn) btn.addEventListener("click", retryFn || loadLadders);
+  }
+
+  function setError(html) { errorSlot.innerHTML = html; }
+
+  // Editing the ladder or height makes the displayed plan stale: its action
+  // buttons belong to another context, so drop them until a new plan runs.
+  function invalidatePlan() {
+    // Always bump planSeq, even with no plan on screen: an in-flight plan
+    // request whose controls just changed must never render afterwards.
+    planSeq += 1;
+    if (!currentPlan) return;
+    currentPlan = null;
+    planCard.hidden = true;
+    statusCard.hidden = true;
+  }
+  select.addEventListener("change", invalidatePlan);
+  heightInput.addEventListener("input", invalidatePlan);
+
+  function setBusy(b) {
+    busy = b;
+    planBtn.disabled = b;
+    planLoading.hidden = !b;
+  }
+
+  // ------------------------------------------------------------------
+  // Simulator: plan + record entirely in memory, clearly labeled.
+  // Never pretends the server recorded anything.
+  // ------------------------------------------------------------------
+  function simPlan(id, height) {
+    var ladder = null;
+    Rung.SIM.ladders.forEach(function (l) { if (l.id === id) ladder = l; });
+    if (!ladder) return null;
+    var completed = [];
+    var actions = [];
+    var sum = { collectCount: 0, collectAmountMicroNoid: 0,
+      alreadyExpiredLostCount: 0, alreadyExpiredLostAmountMicroNoid: 0,
+      alreadyClosedCount: 0, alreadyClosedAmountMicroNoid: 0 };
+    (ladder.rungs || []).forEach(function (r) {
+      var kind;
+      if (r.status !== "funded") { kind = "already-closed"; }
+      else if (height >= r.expiryHeight) { kind = "already-expired-lost"; }
+      else { kind = "collect"; }
+      actions.push({ index: r.index, kind: kind, expiryHeight: r.expiryHeight,
+        amountMicroNoid: r.amountMicroNoid });
+      if (kind === "collect") {
+        sum.collectCount += 1; sum.collectAmountMicroNoid += r.amountMicroNoid;
+      } else if (kind === "already-expired-lost") {
+        sum.alreadyExpiredLostCount += 1; sum.alreadyExpiredLostAmountMicroNoid += r.amountMicroNoid;
+      } else {
+        sum.alreadyClosedCount += 1; sum.alreadyClosedAmountMicroNoid += r.amountMicroNoid;
+        completed.push(r.index);
+      }
+    });
+    return { ladderId: id, currentHeight: height, completedIndexes: completed,
+      actions: actions, summary: sum };
+  }
+
+  // ------------------------------------------------------------------
+  // Load ladder list into the select.
+  // ------------------------------------------------------------------
+  function fillSelect(list) {
+    ladders = list;
+    if (!list.length) {
+      select.innerHTML = '<option value="">Belum ada tangga terdaftar</option>';
+      return;
+    }
+    var opts = ['<option value="">— Pilih tangga —</option>'];
+    list.forEach(function (l) {
+      var shortId = String(l.id).slice(0, 13) + (String(l.id).length > 13 ? "…" : "");
+      var label = shortId + " · " + l.owner + " → " + l.heir +
+        " · " + l.rungCount + " anak tangga";
+      opts.push('<option value="' + Rung.esc(l.id) + '">' + Rung.esc(label) + "</option>");
+    });
+    select.innerHTML = opts.join("");
+    var wanted = "";
+    try { wanted = new URLSearchParams(window.location.search).get("id") || ""; } catch (e) { }
+    if (wanted) {
+      var match = null;
+      list.forEach(function (l) { if (l.id === wanted) match = l; });
+      if (match) select.value = wanted;
+      else Rung.toast("Tangga dari tautan tidak ditemukan, silakan pilih sendiri.", "error");
+    }
+  }
+
+  function loadLadders() {
+    setError("");
+    select.innerHTML = '<option value="">Memuat tangga…</option>';
+    Rung.get("/ladders").then(function (res) {
+      SIM_MODE = false;
+      simSlot.innerHTML = "";
+      fillSelect((res && res.ladders) || []);
+    }).catch(function (e) {
+      if (e && (e.code === "NETWORK" || e.code === "TIMEOUT")) {
+        SIM_MODE = true;
+        simSlot.innerHTML = Rung.simBanner();
+        fillSelect(Rung.SIM.ladders);
+        return;
+      }
+      errorBanner(Rung.errText(e));
+      select.innerHTML = '<option value="">Gagal memuat</option>';
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Plan view.
+  // ------------------------------------------------------------------
+  function setStat(id, n) {
+    document.getElementById(id).textContent = new Intl.NumberFormat("id-ID").format(n);
+  }
+
+  function renderPlan(plan, ctx) {
+    currentPlan = plan;
+    currentPlan.ladderId = ctx ? ctx.ladderId : null;
+    currentPlan.height = ctx ? ctx.height : null;
+    var s = plan.summary;
+    setStat("stat-collect", s.collectCount);
+    setStat("stat-lost", s.alreadyExpiredLostCount);
+    setStat("stat-closed", s.alreadyClosedCount);
+    document.getElementById("stat-collect-amt").textContent =
+      Rung.amount(s.collectAmountMicroNoid);
+    document.getElementById("stat-lost-amt").textContent =
+      Rung.amount(s.alreadyExpiredLostAmountMicroNoid);
+    document.getElementById("stat-closed-amt").textContent =
+      Rung.amount(s.alreadyClosedAmountMicroNoid);
+
+    var rows = plan.actions.map(function (a) {
+      var idx = '<span class="idx' +
+        (a.kind === "already-expired-lost" ? " lost"
+          : a.kind === "already-closed" ? " done" : "") + '">' + a.index + "</span>";
+      var right;
+      if (a.kind === "collect") {
+        right = '<button type="button" class="btn btn-sm btn-primary" data-record="' +
+          a.index + '">Ambil sekarang</button>';
+      } else if (a.kind === "already-expired-lost") {
+        right = '<span class="pill pill-lost">Terlewat</span>';
+      } else {
+        right = '<span class="pill pill-muted">Sudah ditutup</span>';
+      }
+      var heirBtn = "";
+      if (a.kind === "already-expired-lost") {
+        heirBtn = '<button type="button" class="btn btn-sm btn-secondary" data-record-heir="' +
+          a.index + '" data-expiry="' + a.expiryHeight +
+          '">Tandai sebagai keluarga (heir)</button>';
+      }
+      return '<div class="rung' + (a.kind === "already-expired-lost" ? " lost" :
+        (a.kind === "already-closed" ? " done" : "")) + '">' +
+        idx +
+        '<div class="grow small muted">Berlaku sampai blok <span class="mono">' +
+        new Intl.NumberFormat("id-ID").format(a.expiryHeight) + "</span> · " +
+        Rung.blocksLabel(a.expiryHeight - plan.currentHeight) + "</div>" +
+        '<div class="amt mono">' + Rung.amount(a.amountMicroNoid) + "</div>" +
+        right + heirBtn +
+        "</div>";
+    }).join("");
+
+    planActions.innerHTML = rows;
+    planNote.textContent = plan.actions.length
+      ? "Anak tangga yang terlewat: haknya berpindah ke keluarga yang berhak."
+      : "Belum ada anak tangga di tangga ini.";
+    planSub.textContent = "Tinggi blok " +
+      new Intl.NumberFormat("id-ID").format(plan.currentHeight) +
+      " · dibuat ulang setiap kali Anda menutup satu anak tangga.";
+    planCard.hidden = false;
+  }
+
+  // ------------------------------------------------------------------
+  // Ladder status roll-up after a recorded close.
+  // ------------------------------------------------------------------
+  function renderStatus(st) {
+    if (!st) { statusCard.hidden = true; return; }
+    setStat("st-collectable", st.collectableCount);
+    setStat("st-recoverable", st.recoverableCount);
+    setStat("st-closed",
+      (st.closedByOwnerCount || 0) + (st.closedByHeirCount || 0));
+    document.getElementById("st-collectable-amt").textContent =
+      Rung.amount(st.collectableAmountMicroNoid);
+    document.getElementById("st-recoverable-amt").textContent =
+      Rung.amount(st.recoverableAmountMicroNoid);
+    document.getElementById("st-closed-amt").textContent = Rung.amount(
+      (st.closedByOwnerAmountMicroNoid || 0) + (st.closedByHeirAmountMicroNoid || 0));
+    statusCard.hidden = false;
+  }
+
+  // Read the height input as a WHOLE value: "5000.9" is not 5000.
+  // Returns the integer, or null when the input is not a valid height.
+  function readHeight() {
+    var raw = String(heightInput.value || "").trim();
+    if (!/^\d+$/.test(raw)) return null;
+    var n = Number(raw);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+
+  // ------------------------------------------------------------------
+  // Build the plan.
+  // ------------------------------------------------------------------
+  function buildPlan() {
+    if (recording) {
+      Rung.toast("Tunggu sebentar — penutupan anak tangga masih diproses.", "error");
+      return;
+    }
+    setError("");
+    var id = select.value;
+    var height = readHeight();
+    if (!id) { Rung.toast("Pilih tangga dulu, ya.", "error"); return; }
+    if (height === null) {
+      Rung.toast("Isi tinggi blok sekarang dulu — angka bulat 0 atau lebih.", "error");
+      return;
+    }
+    setBusy(true);
+    planSeq += 1;
+    var seq = planSeq;
+    var p;
+    if (SIM_MODE) {
+      p = simPlan(id, height);
+      setTimeout(function () {
+        setBusy(false);
+        if (seq !== planSeq) return; // controls changed during the delay
+        if (!p) { Rung.toast("Tangga tidak ditemukan di simulator.", "error"); return; }
+        renderPlan(p, { ladderId: id, height: height });
+        statusCard.hidden = true;
+        Rung.toast("Rencana simulator disusun — tidak ada data sungguhan.");
+      }, 250);
+      return;
+    }
+    Rung.post("/ladders/" + encodeURIComponent(id) + "/checkin-plan",
+      { currentHeight: height })
+      .then(function (plan) {
+        setBusy(false);
+        if (seq !== planSeq) return; // controls changed meanwhile
+        renderPlan(plan, { ladderId: id, height: height });
+        renderStatus(null);
+      })
+      .catch(function (e) {
+        setBusy(false);
+        if (seq !== planSeq) return; // stale failure: controls already moved on
+        errorBanner(Rung.errText(e), "", buildPlan);
+      });
+  }
+
+  // ------------------------------------------------------------------
+  // Record one close (owner or heir).
+  // ------------------------------------------------------------------
+  function record(index, actor) {
+    setError("");
+    // One close at a time: a second click while the first request is in
+    // flight would double-close or race the plan refresh.
+    if (recording) return;
+    // Record against the plan the user saw: the ladder and height are taken
+    // from the plan snapshot, so editing the controls afterwards can never
+    // point an old action button at a different ladder or height.
+    var id = currentPlan ? currentPlan.ladderId : null;
+    var height = currentPlan ? currentPlan.height : null;
+    if (!id || !isFinite(height)) return;
+
+    if (SIM_MODE) {
+      Rung.toast("Simulator: ini hanya contoh tampilan, tidak ada yang disimpan di server.", "error");
+      return;
+    }
+
+    planSeq += 1;
+    var seq = planSeq;
+    recording = true;
+    var btns = planActions.querySelectorAll(
+      actor === "owner" ? '[data-record="' + index + '"]' : '[data-record-heir="' + index + '"]');
+    for (var i = 0; i < btns.length; i++) btns[i].disabled = true;
+
+    Rung.post("/ladders/" + encodeURIComponent(id) + "/checkins",
+      { index: index, actor: actor, height: height })
+      .then(function (res) {
+        Rung.toast("Anak tangga " + index + " ditutup");
+        // The close DID happen; but if the user changed the controls while
+        // the request ran, the roll-up belongs to the old context and the
+        // plan refresh below is skipped anyway — don't show stale numbers.
+        if (seq === planSeq) renderStatus(res && res.status);
+        // Re-run the plan so the list reflects the new state (resumable) —
+        // always against the same ladder + height snapshot.
+        Rung.post("/ladders/" + encodeURIComponent(id) + "/checkin-plan",
+          { currentHeight: height })
+          .then(function (plan) {
+            recording = false;
+            if (seq !== planSeq) return;
+            renderPlan(plan, { ladderId: id, height: height });
+          })
+          .catch(function (e) {
+            recording = false;
+            // The close itself DID succeed: never re-enable its button (a
+            // second click would just answer 409). The plan refresh retry
+            // below is the recovery path that renders the fresh plan.
+            // Retry repeats THIS plan's refresh (same snapshot), not a full
+            // page reload that would also rebuild the ladder list.
+            function refreshPlan() {
+              Rung.post("/ladders/" + encodeURIComponent(id) + "/checkin-plan",
+                { currentHeight: height })
+                .then(function (plan) {
+                  if (seq !== planSeq) return;
+                  setError(""); // a successful retry clears the old error
+                  renderPlan(plan, { ladderId: id, height: height });
+                })
+                .catch(function (e2) {
+                  if (seq !== planSeq) return; // controls moved on; ignore
+                  errorBanner(Rung.errText(e2), null, refreshPlan);
+                });
+            }
+            errorBanner(
+              Rung.errText(e) + " — tekan \u201CSusun rencana check-in\u201D untuk memuat kondisi terbaru.",
+              null,
+              refreshPlan);
+          });
+      })
+      .catch(function (e) {
+        recording = false;
+        for (var j = 0; j < btns.length; j++) btns[j].disabled = false;
+        var raw = e && e.message ? " (" + e.message + ")" : "";
+        var extra = "";
+        if (e && e.code === "CONFLICT") {
+          extra = "<br><span class='small'>Tekan \u201CSusun rencana check-in\u201D lagi untuk memuat kondisi terbaru.</span>";
+        }
+        if (e && e.code === "UNAUTHORIZED") {
+          extra = "<br><span class='small'>Pasang kunci API lewat tombol di sidebar kiri, lalu coba lagi.</span>";
+        }
+        // Retry rebuilds the plan from the server's authoritative state —
+        // never blindly re-POSTs the close (that could double-close).
+        errorBanner(Rung.errText(e) + raw, extra, buildPlan);
+      });
+  }
+
+  planBtn.addEventListener("click", buildPlan);
+
+  planActions.addEventListener("click", function (ev) {
+    var t = ev.target;
+    while (t && t !== planActions) {
+      if (t.getAttribute && t.getAttribute("data-record") !== null) {
+        record(parseInt(t.getAttribute("data-record"), 10), "owner");
+        return;
+      }
+      if (t.getAttribute && t.getAttribute("data-record-heir") !== null) {
+        var idx = parseInt(t.getAttribute("data-record-heir"), 10);
+        var expiry = parseInt(t.getAttribute("data-expiry"), 10);
+        var height = currentPlan ? currentPlan.height : null;
+        if (height !== null && isFinite(expiry) && height < expiry) {
+          Rung.toast("Belum bisa: anak tangga ini masih berlaku sampai blok " +
+            expiry + ". Keluarga hanya bisa mengambil setelahnya.", "error");
+          return;
+        }
+        record(idx, "heir");
+        return;
+      }
+      t = t.parentNode;
+    }
+  });
+
+  Rung.ready().then(function (ok) {
+    // Simulator only when the API is truly unreachable; a reachable-but-
+    // refusing API gets the real error path instead of example data.
+    var he = ok === false ? Rung.healthError() : null;
+    if (he === "NETWORK" || he === "TIMEOUT") {
+      SIM_MODE = true;
+      simSlot.innerHTML = Rung.simBanner();
+    }
+    loadLadders();
+  });
+})();
+</script>
+</body>
+</html>
